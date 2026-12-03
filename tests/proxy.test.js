@@ -1,0 +1,190 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { gzipSync } from 'node:zlib'
+import { createApp } from '../server/app.js'
+import { ConfigStore } from '../server/config-store.js'
+import { normalizeConfig } from '../shared/config.js'
+
+async function listen(t, server) {
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => {
+    server.close(resolve)
+    server.closeAllConnections()
+  }))
+  return `http://127.0.0.1:${server.address().port}`
+}
+
+async function fixture(t, { mode = 'proxy', adminToken = '', timeoutMs = 2000 } = {}) {
+  const upstream = http.createServer(async (req, res) => {
+    if (req.url === '/slow') return
+    if (req.url === '/gzip') {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' })
+      return res.end(gzipSync(JSON.stringify({ gzip: true })))
+    }
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    res.writeHead(req.url === '/failed' ? 422 : 200, { 'Content-Type': 'application/json', 'Set-Cookie': 'upstream=secret' })
+    res.end(JSON.stringify({ url: req.url, method: req.method, headers: req.headers, body: Buffer.concat(chunks).toString() }))
+  })
+  const target = await listen(t, upstream)
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'swagger-proxy-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const store = new ConfigStore(path.join(directory, 'config.json'))
+  await store.initialize()
+  await store.save({ mode, adminToken: '', spes: [{ id: 'one', name: 'One', baseUrl: target, swaggerJsonPath: '/swagger.json?key=1' }] })
+  const app = createApp({ store, adminToken, timeoutMs })
+  const base = await listen(t, http.createServer(app))
+  const proxy = url => `${base}/api/aggregator/specs/one/request?url=${encodeURIComponent(url)}`
+  return { target, base, proxy, store }
+}
+
+test('proxies Swagger document including its original query and auth header', async t => {
+  const { base } = await fixture(t)
+  const response = await fetch(`${base}/api/aggregator/specs/one/document`, {
+    headers: { Authorization: 'Bearer service-token', Cookie: 'aggregator=private' },
+  })
+  const data = await response.json()
+  assert.equal(data.url, '/swagger.json?key=1')
+  assert.equal(data.headers.authorization, 'Bearer service-token')
+  assert.equal(data.headers.cookie, undefined)
+  assert.equal(response.headers.get('set-cookie'), null)
+})
+
+test('proxies documents under a base URL prefix and rejects requests for a stale Swagger path', async t => {
+  const { base, store, target } = await fixture(t)
+  const config = await store.get()
+  config.spes[0].baseUrl = `${target}/gateway`
+  config.spes[0].swaggerJsonPath = '/swagger/v1/swagger.json?key=2'
+  await store.save(config)
+  const document = `${base}/api/aggregator/specs/one/document`
+  assert.equal((await (await fetch(document)).json()).url, '/gateway/swagger/v1/swagger.json?key=2')
+  assert.equal((await fetch(`${document}?source=${encodeURIComponent(`${target}/swagger.json?key=1`)}`)).status, 409)
+  assert.equal((await fetch(`${document}?source=${encodeURIComponent(`${target}/gateway/swagger/v1/swagger.json?key=2`)}`)).status, 200)
+})
+
+test('streams JSON body, custom headers, encoded paths and query without changing status', async t => {
+  const { target, proxy } = await fixture(t)
+  const response = await fetch(proxy(`${target}/failed`), {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tenant': 'team-a' },
+    body: JSON.stringify({ enabled: false, count: 0 }),
+  })
+  assert.equal(response.status, 422)
+  const data = await response.json()
+  assert.equal(data.headers['x-tenant'], 'team-a')
+  assert.equal(data.body, '{"enabled":false,"count":0}')
+  const encoded = await fetch(proxy(`${target}/api/a%2Fb?q=hello%20world&x=1&x=2`))
+  assert.equal((await encoded.json()).url, '/api/a%2Fb?q=hello%20world&x=1&x=2')
+})
+
+test('streams multipart uploads and compressed responses', async t => {
+  const { target, proxy } = await fixture(t)
+  const body = new FormData()
+  body.append('file', new Blob(['file contents']), 'hello.txt')
+  const upload = await (await fetch(proxy(`${target}/upload`), { method: 'POST', body })).json()
+  assert.match(upload.headers['content-type'], /multipart\/form-data; boundary=/)
+  assert.match(upload.body, /filename="hello.txt"/)
+  assert.match(upload.body, /file contents/)
+  assert.deepEqual(await (await fetch(proxy(`${target}/gzip`))).json(), { gzip: true })
+})
+
+test('rejects unknown services, unregistered origins, non-HTTP URLs and proxy calls in direct mode', async t => {
+  const { base, proxy, store, target } = await fixture(t)
+  assert.equal((await fetch(`${base}/api/aggregator/specs/missing/document`)).status, 404)
+  assert.equal((await fetch(`${base}/api/aggregator/specs/one/document?source=${encodeURIComponent('http://old-service.test/swagger.json')}`, {
+    headers: { Authorization: 'Bearer old-token' },
+  })).status, 409)
+  assert.equal((await fetch(proxy('http://example.com/'))).status, 403)
+  assert.equal((await fetch(proxy('file:///etc/passwd'))).status, 400)
+  const config = await store.get()
+  await store.save({ ...config, mode: 'direct' })
+  assert.equal((await fetch(proxy(`${target}/`))).status, 409)
+})
+
+test('permits an explicitly registered apiBaseUrl origin', async t => {
+  const { proxy, store } = await fixture(t)
+  const other = await listen(t, http.createServer((req, res) => res.end('other service')))
+  const config = await store.get()
+  config.spes[0].apiBaseUrl = other
+  await store.save(config)
+  assert.equal(await (await fetch(proxy(`${other}/api`))).text(), 'other service')
+})
+
+test('returns a bounded timeout for an unresponsive upstream', async t => {
+  const { target, proxy } = await fixture(t, { timeoutMs: 50 })
+  assert.equal((await fetch(proxy(`${target}/slow`))).status, 504)
+})
+
+test('admin saves persist immediately, require configured token and reject stale writes', async t => {
+  const { base, store } = await fixture(t, { adminToken: 'admin-secret' })
+  assert.equal((await fetch(`${base}/api/aggregator/admin/config`)).status, 401)
+  const snapshot = await (await fetch(`${base}/api/aggregator/admin/config`, {
+    headers: { Authorization: 'Bearer admin-secret' },
+  })).json()
+  assert.equal(snapshot.requiresAuth, true)
+  const url = `${base}/api/aggregator/config`
+  const settings = { mode: 'direct', isShowLogo: false, sidebarMaxWidth: '600px', logDirectory: './logs', logRetentionDays: 7, styles: normalizeConfig({ spes: [] }).styles, spes: [] }
+  const headers = { 'Content-Type': 'application/json', 'If-Match': snapshot.revision }
+  assert.equal((await fetch(url, { method: 'PUT', headers, body: JSON.stringify(settings) })).status, 401)
+  headers.Authorization = 'Bearer admin-secret'
+  const response = await fetch(url, { method: 'PUT', headers, body: JSON.stringify(settings) })
+  assert.equal(response.status, 200)
+  assert.deepEqual(await store.get(), { ...settings, adminToken: '' })
+  assert.deepEqual(await (await fetch(url)).json(), settings)
+  assert.equal((await fetch(url, { method: 'PUT', headers, body: JSON.stringify(snapshot.config) })).status, 409)
+})
+
+test('file admin token protects reads and writes, stays private, and updates without restarting', async t => {
+  const { base, store } = await fixture(t)
+  const settings = await store.get()
+  await writeFile(store.file, JSON.stringify({ ...settings, adminToken: 'file-secret' }))
+  const url = `${base}/api/aggregator/admin/config`
+  const publicUrl = `${base}/api/aggregator/config`
+  assert.equal((await fetch(url)).status, 401)
+  assert.equal((await fetch(url, { headers: { Authorization: 'Bearer wrong' } })).status, 401)
+  const headers = { Authorization: 'Bearer file-secret' }
+  const snapshot = await (await fetch(url, { headers })).json()
+  assert.equal(snapshot.requiresAuth, true)
+  assert.equal(Object.hasOwn(snapshot.config, 'adminToken'), false)
+  assert.equal(Object.hasOwn(await (await fetch(publicUrl)).json(), 'adminToken'), false)
+  const data = { mode: 'direct', spes: [] }
+  assert.equal((await fetch(publicUrl, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+  })).status, 401)
+  const saved = await fetch(publicUrl, {
+    method: 'PUT', headers: { ...headers, 'Content-Type': 'application/json', 'If-Match': snapshot.revision },
+    body: JSON.stringify(data),
+  })
+  assert.equal(saved.status, 200)
+  assert.equal(Object.hasOwn((await saved.json()).config, 'adminToken'), false)
+  assert.equal((await store.get()).adminToken, 'file-secret')
+  await writeFile(store.file, JSON.stringify({ ...data, adminToken: 'rotated-secret' }))
+  assert.equal((await fetch(url, { headers })).status, 401)
+  assert.equal((await fetch(url, { headers: { Authorization: 'Bearer rotated-secret' } })).status, 200)
+  await writeFile(store.file, JSON.stringify(data))
+  assert.equal((await fetch(url)).status, 200)
+})
+
+test('environment token takes precedence over the file token', async t => {
+  const { base, store } = await fixture(t, { adminToken: 'env-secret' })
+  await store.save({ ...await store.get(), adminToken: 'file-secret' })
+  const url = `${base}/api/aggregator/admin/config`
+  assert.equal((await fetch(url, { headers: { Authorization: 'Bearer file-secret' } })).status, 401)
+  assert.equal((await fetch(url, { headers: { Authorization: 'Bearer env-secret' } })).status, 200)
+})
+
+test('invalid admin JSON and cross-origin writes do not change saved config', async t => {
+  const { base, store } = await fixture(t)
+  const url = `${base}/api/aggregator/config`
+  const before = await store.get()
+  const headers = { 'Content-Type': 'application/json' }
+  assert.equal((await fetch(url, { method: 'PUT', headers, body: '{broken' })).status, 400)
+  assert.equal((await fetch(url, { method: 'PUT', headers, body: JSON.stringify({ mode: 'bad' }) })).status, 400)
+  assert.equal((await fetch(url, { method: 'PUT', headers: { ...headers, Origin: 'http://other.test' }, body: JSON.stringify(before) })).status, 403)
+  assert.deepEqual(await store.get(), before)
+  const origin = `https://${new URL(base).host}`
+  assert.equal((await fetch(url, { method: 'PUT', headers: { ...headers, Origin: origin }, body: JSON.stringify(before) })).status, 200)
+})

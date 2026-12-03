@@ -1,0 +1,74 @@
+@use 'variables' as *;
+
+@mixin dark-theme {
+  --page-bg: #{$dark-page-bg};
+  --surface-bg: #{$dark-surface-bg};
+  --input-bg: #{$dark-input-bg};
+  --text-primary: #{$dark-text-primary};
+  --text-secondary: #{$dark-text-secondary};
+  --text-tertiary: #{$dark-text-tertiary};
+  --text-muted: #{$dark-text-muted};
+  --border-primary: #{$dark-border-primary};
+  --border-secondary: #{$dark-border-secondary};
+  --accent-green: #{$accent-green};
+  --accent-info: #{$accent-info};
+  --accent-warning: #{$accent-warning};
+  --accent-error: #{$accent-error};
+  --scrollbar-thumb: #{$dark-scrollbar-thumb};
+  --scrollbar-thumb-hover: #{$dark-scrollbar-thumb-hover};
+
+  /* Code Highlight Colors - Dark Theme (One Dark Pro) */
+  --hljs-keyword: #{$dark-hljs-keyword};
+  --hljs-string: #{$dark-hljs-string};
+  --hljs-number: #{$dark-hljs-number};
+  --hljs-comment: #{$dark-hljs-comment};
+  --hljs-function: #{$dark-hljs-function};
+  --hljs-variable: #{$dark-hljs-variable};
+  --hljs-operator: #{$dark-hljs-operator};
+  --hljs-class: #{$dark-hljs-class};
+  --hljs-property: #{$dark-hljs-property};
+  --hljs-builtin: #{$dark-hljs-builtin};
+}
+
+@mixin light-theme {
+  --page-bg: #{$light-page-bg};
+  --surface-bg: #{$light-surface-bg};
+  --input-bg: #{$light-input-bg};
+  --text-primary: #{$light-text-primary};
+  --text-secondary: #{$light-text-secondary};
+  --text-tertiary: #{$light-text-tertiary};
+  --text-muted: #{$light-text-muted};
+  --border-primary: #{$light-border-primary};
+  --border-secondary: #{$light-border-secondary};
+  --accent-green: #{$light-accent-green};
+  --accent-info: #{$light-accent-info};
+  --accent-warning: #{$light-accent-warning};
+  --accent-error: #{$light-accent-error};
+  --scrollbar-thumb: #{$light-scrollbar-thumb};
+  --scrollbar-thumb-hover: #{$light-scrollbar-thumb-hover};
+
+  /* Code Highlight Colors - Light Theme (GitHub Style) */
+  --hljs-keyword: #{$light-hljs-keyword};
+  --hljs-string: #{$light-hljs-string};
+  --hljs-number: #{$light-hljs-number};
+  --hljs-comment: #{$light-hljs-comment};
+  --hljs-function: #{$light-hljs-function};
+  --hljs-variable: #{$light-hljs-variable};
+  --hljs-operator: #{$light-hljs-operator};
+  --hljs-class: #{$light-hljs-class};
+  --hljs-property: #{$light-hljs-property};
+  --hljs-builtin: #{$light-hljs-builtin};
+}
+
+:root {
+  @include dark-theme;
+
+  --radius-sm: #{$radius-sm};
+  --spacing-sm: #{$spacing-sm};
+  --spacing-md: #{$spacing-md};
+  --spacing-lg: #{$spacing-lg};
+}
+
+[data-theme="light"] {
+  @include light-theme;
+}

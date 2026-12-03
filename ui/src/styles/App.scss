@@ -1,0 +1,9 @@
+// This file is deprecated - styles are now moved to individual component files
+// See src/components/**/*.scss for component-specific styles
+
+@use 'themes';
+@use 'base';
+@use 'sidebar';
+@use 'content';
+@use 'params';
+@use 'try';

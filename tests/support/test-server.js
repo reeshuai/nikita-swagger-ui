@@ -1,0 +1,97 @@
+import http from 'node:http'
+import { mkdtemp, rm } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createApp } from '../../server/app.js'
+import { ConfigStore } from '../../server/config-store.js'
+
+const root = fileURLToPath(new URL('../../', import.meta.url))
+const temporary = await mkdtemp(path.join(os.tmpdir(), 'swagger-browser-'))
+const mocks = http.createServer(async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*')
+  res.setHeader('Access-Control-Allow-Headers', 'Authorization,Content-Type,X-Tenant')
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,PATCH,OPTIONS')
+  if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return }
+  res.setHeader('Content-Type', 'application/json')
+  const origin = `http://127.0.0.1:${mocks.address().port}`
+  if (req.url.includes('swagger.json')) {
+    if (req.url.startsWith('/broken/')) { res.writeHead(503); res.end('{"error":"Unavailable"}'); return }
+    if (req.url.startsWith('/slow/')) await new Promise(resolve => setTimeout(resolve, 700))
+    const legacy = req.url.startsWith('/product/')
+    const operation = {
+      tags: ['Items'], summary: legacy ? 'Get product item' : 'Get visa item',
+      parameters: [
+        { in: 'path', name: 'id', required: true, description: 'Unique identifier used to locate this resource in the service.', ...(legacy ? { type: 'string' } : { schema: { type: 'string' } }) },
+        { in: 'query', name: 'q', ...(legacy ? { type: 'string' } : { schema: { type: 'string' } }) },
+        { in: 'header', name: 'X-Tenant', ...(legacy ? { type: 'string' } : { schema: { type: 'string' } }) },
+      ],
+      responses: { 200: { description: 'OK', ...(legacy
+        ? { schema: { $ref: '#/definitions/Item' } }
+        : { content: { 'application/json': { schema: { $ref: '#/components/schemas/Item' } } } }) } },
+    }
+    const itemSchema = { type: 'object', properties: {
+      id: { type: 'string' },
+      name: { type: 'string' },
+      metadata: { type: 'object', properties: { region: { type: 'string' }, active: { type: 'boolean' } } },
+    } }
+    const document = {
+      ...(legacy ? { swagger: '2.0', host: `127.0.0.1:${mocks.address().port}`, basePath: '/v2', schemes: ['http'], definitions: { Item: itemSchema } }
+        : { openapi: '3.0.3', servers: [{ url: `${origin}/v1` }], components: { schemas: { Item: itemSchema } } }),
+      info: { title: legacy ? 'Product API' : 'Visa API', version: '1.0.0' },
+      tags: [
+        { name: 'Items', description: 'Operations for item resources.' },
+        { name: 'Files', description: 'File upload endpoints.' },
+      ],
+      paths: {
+        '/items/{id}': { summary: 'Shared path metadata', get: operation },
+        ...(!legacy ? {
+          '/upload': { post: {
+            tags: ['Files'], summary: 'Upload file',
+            requestBody: { required: true, content: { 'multipart/form-data': { schema: {
+              type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' }, note: { type: 'string' } },
+            } } } },
+            responses: { 200: { description: 'OK' } },
+          } },
+        } : {}),
+      },
+    }
+    res.end(JSON.stringify(document))
+    return
+  }
+  const chunks = []
+  for await (const chunk of req) chunks.push(chunk)
+  res.end(JSON.stringify({ url: req.url, authorization: req.headers.authorization || '', tenant: req.headers['x-tenant'] || '', body: Buffer.concat(chunks).toString() }))
+})
+await new Promise(resolve => mocks.listen(0, '127.0.0.1', resolve))
+const origin = `http://127.0.0.1:${mocks.address().port}`
+const store = new ConfigStore(path.join(temporary, 'swagger-config.json'))
+await store.initialize()
+await store.save({
+  mode: 'proxy',
+  adminToken: '',
+  spes: [
+    { id: 'visa-api', name: '10060-入境签证-visa-api', baseUrl: origin, swaggerJsonPath: '/visa/swagger.json' },
+    { id: 'product-api', name: '10040-产品服务-product-api', baseUrl: origin, swaggerJsonPath: '/product/swagger.json' },
+    { id: 'broken-api', name: 'Unavailable service', baseUrl: origin, swaggerJsonPath: '/broken/swagger.json' },
+    { id: 'slow-api', name: 'Slow service', baseUrl: origin, swaggerJsonPath: '/slow/swagger.json' },
+  ],
+})
+const app = createApp({ store, staticDir: path.join(root, 'ui/dist') })
+const server = app.listen(4178, '127.0.0.1', () => console.log('Browser test server: http://127.0.0.1:4178'))
+const protectedStore = new ConfigStore(path.join(temporary, 'protected-config.json'))
+await protectedStore.initialize()
+await protectedStore.save({ ...await store.get(), adminToken: 'browser-admin-secret' })
+const protectedServer = createApp({ store: protectedStore, staticDir: path.join(root, 'ui/dist') })
+  .listen(4179, '127.0.0.1')
+const shutdown = () => {
+  server.close()
+  server.closeAllConnections()
+  protectedServer.close()
+  protectedServer.closeAllConnections()
+  mocks.close()
+  mocks.closeAllConnections()
+  rm(temporary, { recursive: true, force: true }).finally(() => process.exit(0))
+}
+process.on('SIGTERM', shutdown)
+process.on('SIGINT', shutdown)

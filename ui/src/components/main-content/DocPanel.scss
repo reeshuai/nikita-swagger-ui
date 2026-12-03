@@ -1,0 +1,238 @@
+@use '../../styles/variables' as *;
+@use '../../styles/themes' as *;
+
+.params-section {
+  background-color: var(--surface-bg);
+  border-radius: var(--radius-sm);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.params-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+
+  .status-code {
+    margin-left: auto;
+    text-align: right;
+  }
+}
+
+.params-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.content-type-badge {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--accent-info);
+  background-color: rgba(59, 130, 246, 0.1);
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  margin-left: 8px;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.toggle-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--text-muted);
+  transition: transform 0.2s ease;
+
+  &.collapsed {
+    transform: rotate(-90deg);
+  }
+}
+
+.params-table {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.param-type-header {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  padding: 8px 0 4px;
+
+  &.first-param-type-header {
+    padding: 4px 0 4px;
+  }
+}
+
+.param-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px;
+}
+
+.param-col-left {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  flex: 0 1 34%;
+  min-width: 120px;
+}
+
+.param-col-right {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  padding-top: 0;
+  min-height: 0;
+}
+
+.param-name {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.param-type {
+  font-size: 11px;
+  font-weight: normal;
+  color: var(--text-muted);
+  line-height: 1.5;
+
+  &.ref-type {
+    color: var(--accent-info);
+    font-style: italic;
+  }
+}
+
+.param-desc {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: normal;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.param-example {
+  font-size: 11px;
+  font-weight: normal;
+  color: var(--text-tertiary);
+  line-height: 1.5;
+}
+
+.param-meta {
+  font-size: 11px;
+  font-weight: normal;
+  color: var(--text-tertiary);
+  line-height: 1.5;
+}
+
+.param-schema-nested {
+  margin-left: 8px;
+  padding-left: 6px;
+  border-left: 2px solid var(--border-color);
+}
+
+.param-schema-children {
+  margin-left: 12px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border-primary);
+}
+
+.param-expand {
+  display: inline-flex;
+  align-self: center;
+  flex: 0 0 16px;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  svg { transition: transform .15s ease; }
+  svg.collapsed { transform: rotate(-90deg); }
+  &:hover { color: var(--text-primary); }
+}
+
+.param-expand-placeholder {
+  display: inline-block;
+  align-self: center;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 18px;
+}
+
+.section-desc {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  margin-top: -4px;
+}
+
+.required {
+  color: var(--accent-error);
+  margin-left: 2px;
+}
+
+.status-code {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  min-width: 50px;
+
+  &.success {
+    color: var(--accent-green);
+  }
+
+  &.redirect {
+    color: var(--accent-info);
+  }
+
+  &.client-error {
+    color: var(--accent-warning);
+  }
+
+  &.server-error {
+    color: var(--accent-error);
+  }
+}
+
+.response-empty {
+  padding: 12px 0;
+}
+
+.response-empty-text {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.response-desc {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.params-header:has(.params-title:first-child) { justify-content: flex-start; }
+.params-header .params-title { flex-shrink: 0; }
+.params-header .response-desc { min-width: 0; flex: 1; }
+
+.response-schema {
+  padding-left: 62px;
+}
