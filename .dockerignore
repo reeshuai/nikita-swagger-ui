@@ -1,0 +1,11 @@
+**/node_modules
+**/dist
+**/.git
+**/*.log
+website
+tests
+test-results
+playwright-report
+data
+swagger-config.json
+.env*

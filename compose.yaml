@@ -1,0 +1,15 @@
+services:
+  swagger-ui:
+    build: .
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      SWAGGER_CONFIG: /data/swagger-config.json
+      ADMIN_TOKEN: "${ADMIN_TOKEN:-}"
+      PROXY_TIMEOUT_MS: "${PROXY_TIMEOUT_MS:-15000}"
+    volumes:
+      - swagger-data:/data
+    restart: unless-stopped
+
+volumes:
+  swagger-data:

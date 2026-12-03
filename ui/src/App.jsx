@@ -1,0 +1,176 @@
+import { useState, useEffect, useMemo, useRef } from 'react'
+import { PanelLeft, RefreshCw, Network, Radio, LoaderCircle } from 'lucide-react'
+import { AGGREGATOR_PATH, DEFAULT_UI_CONFIG, MIN_SIDEBAR_WIDTH, normalizeConfig, swaggerDocumentUrl } from '../../shared/config.js'
+import { documentUrl, parseEndpoints, readStorage, writeStorage } from './utils/aggregator'
+import { normalizeDocument } from './utils/document'
+import Sidebar from './components/Sidebar'
+import MainContent from './components/MainContent'
+import SettingsModal from './components/SettingsModal'
+import ExportModal from './components/ExportModal'
+import './components/App.scss'
+
+const initialParams = new URLSearchParams(window.location.search)
+
+function App() {
+  const [configState, setConfigState] = useState({ loading: true, config: null, error: null })
+  const [configRevision, setConfigRevision] = useState(0)
+  const [documentRevision, setDocumentRevision] = useState(0)
+  const [selectedId, setSelectedId] = useState(() => initialParams.get('service') || readStorage('aggregator.service', ''))
+  const [selectedEndpoints, setSelectedEndpoints] = useState(() => readStorage('aggregator.endpoints', {}))
+  const [tokens, setTokens] = useState(() => readStorage('aggregator.tokens', {}))
+  const [theme, setTheme] = useState(() => readStorage('aggregator.theme', 'dark'))
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    const value = Number(readStorage('aggregator.sidebarWidth', 340))
+    return Number.isFinite(value) ? Math.max(MIN_SIDEBAR_WIDTH, value) : 340
+  })
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [isDragging, setIsDragging] = useState(false)
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false)
+  const [isExportOpen, setIsExportOpen] = useState(false)
+  const [documentState, setDocumentState] = useState({ key: '', data: null, error: null, loading: true })
+  const drag = useRef(null)
+  const config = configState.config
+  const sidebarMaxWidth = Number.parseInt(config?.sidebarMaxWidth ?? DEFAULT_UI_CONFIG.sidebarMaxWidth, 10)
+  const effectiveSidebarWidth = Math.max(MIN_SIDEBAR_WIDTH, Math.min(sidebarMaxWidth, sidebarWidth))
+  const spec = config?.spes.find(item => item.id === selectedId) || config?.spes[0] || null
+  const mode = config?.mode || 'proxy'
+  const source = spec ? swaggerDocumentUrl(spec) : ''
+  const scope = spec ? `${spec.id}:${source}` : ''
+  const authToken = tokens[scope] || ''
+  const documentKey = `${scope}:${mode}:${documentRevision}:${authToken}`
+  const activeDocument = documentState.key === documentKey ? documentState : { data: null, error: null, loading: true }
+  const apiData = activeDocument.data
+  const endpoints = useMemo(() => parseEndpoints(apiData), [apiData])
+  const initialEndpoint = (!initialParams.get('service') || initialParams.get('service') === spec?.id) ? initialParams.get('endpoint') : null
+  const candidate = selectedEndpoints[scope] ?? initialEndpoint
+  const selectedOperation = endpoints.find(item => `${item.method} ${item.path}` === candidate) || endpoints[0] || null
+  const selectedEndpoint = selectedOperation ? `${selectedOperation.method} ${selectedOperation.path}` : null
+  const loading = configState.loading || (!!spec && activeDocument.loading)
+  const error = configState.error || activeDocument.error
+
+  useEffect(() => {
+    const controller = new AbortController()
+    let pending = false
+    async function loadConfig() {
+      if (pending) return
+      pending = true
+      try {
+        const response = await fetch(`${AGGREGATOR_PATH}/config`, { signal: controller.signal, cache: 'no-store' })
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        const settings = normalizeConfig(await response.json())
+        if (!controller.signal.aborted) setConfigState(previous =>
+          JSON.stringify(previous.config) === JSON.stringify(settings) && !previous.error
+            ? previous : { config: settings, loading: false, error: null })
+      } catch (cause) {
+        if (!controller.signal.aborted) setConfigState(previous =>
+          previous.config ? previous : { config: null, loading: false, error: `配置加载失败：${cause.message}` })
+      } finally {
+        pending = false
+      }
+    }
+    loadConfig()
+    const timer = setInterval(loadConfig, 3000)
+    const channel = new BroadcastChannel('swagger-aggregator-config')
+    channel.onmessage = loadConfig
+    return () => { controller.abort(); clearInterval(timer); channel.close() }
+  }, [configRevision])
+
+  useEffect(() => {
+    if (!spec) return
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(new DOMException('请求超时', 'TimeoutError')), 20000)
+    async function loadDocument() {
+      setDocumentState({ key: documentKey, data: null, loading: true, error: null })
+      try {
+        const response = await fetch(documentUrl(spec, mode), {
+          headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+          signal: controller.signal, cache: 'no-store', credentials: 'omit', redirect: 'error',
+        })
+        if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`)
+        const data = normalizeDocument(await response.json())
+        if (!controller.signal.aborted) setDocumentState({ key: documentKey, data, loading: false, error: null })
+      } catch (cause) {
+        if (controller.signal.aborted && controller.signal.reason?.name !== 'TimeoutError') return
+        const detail = controller.signal.reason?.name === 'TimeoutError' ? '请求超时' : cause.message
+        const hint = mode === 'direct' ? '请检查服务地址、跨域设置和 HTTPS 混合内容限制。' : '请检查 Node 服务能否访问该地址。'
+        setDocumentState({ key: documentKey, data: null, loading: false, error: `文档加载失败：${detail}。${hint}` })
+      } finally { clearTimeout(timeout) }
+    }
+    loadDocument()
+    return () => { clearTimeout(timeout); controller.abort() }
+  }, [spec, mode, authToken, documentKey])
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme)
+    writeStorage('aggregator.theme', theme)
+  }, [theme])
+  useEffect(() => {
+    if (!spec) return
+    writeStorage('aggregator.service', spec.id)
+    const params = new URLSearchParams(window.location.search)
+    params.set('service', spec.id)
+    if (apiData) {
+      if (selectedEndpoint) params.set('endpoint', selectedEndpoint)
+      else params.delete('endpoint')
+    }
+    window.history.replaceState(null, '', `${window.location.pathname}?${params}${window.location.hash}`)
+  }, [spec, selectedEndpoint, apiData])
+  useEffect(() => { writeStorage('aggregator.tokens', tokens) }, [tokens])
+  useEffect(() => { writeStorage('aggregator.endpoints', selectedEndpoints) }, [selectedEndpoints])
+  useEffect(() => { writeStorage('aggregator.sidebarWidth', effectiveSidebarWidth) }, [effectiveSidebarWidth])
+  useEffect(() => {
+    if (!isDragging) return
+    const move = event => setSidebarWidth(Math.max(MIN_SIDEBAR_WIDTH, Math.min(sidebarMaxWidth, drag.current.width + event.clientX - drag.current.x)))
+    const end = () => setIsDragging(false)
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', end)
+    return () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', end) }
+  }, [isDragging, sidebarMaxWidth])
+
+  const retry = () => {
+    if (configState.error) setConfigRevision(value => value + 1)
+    else setDocumentRevision(value => value + 1)
+  }
+  return (
+    <div className={`app aggregator-app ${isDragging ? 'is-resizing' : ''} ${sidebarOpen ? 'sidebar-open' : ''}`}>
+      {sidebarOpen && <button className="sidebar-backdrop" aria-label="关闭导航" onClick={() => setSidebarOpen(false)} />}
+      <Sidebar endpoints={endpoints} selectedEndpoint={selectedEndpoint} tags={apiData?.tags || []} styles={config?.styles} theme={theme}
+        onSelectEndpoint={value => {
+          setSelectedEndpoints(previous => ({ ...previous, [scope]: value }))
+          setSidebarOpen(false)
+        }}
+        apiInfo={apiData?.info} width={effectiveSidebarWidth} isShowLogo={config?.isShowLogo ?? false} specs={config?.spes || []} selectedSpec={spec} mode={mode}
+        onSelectSpec={id => { setSelectedId(id); setIsExportOpen(false) }}
+        loading={loading} configLoading={configState.loading} hasApiData={!!apiData} error={error} onRetry={retry} />
+      <div className="resize-handle" onMouseDown={event => {
+        drag.current = { x: event.clientX, width: effectiveSidebarWidth }
+        setIsDragging(true)
+      }} />
+      <div className="workspace">
+        <header className="workspace-header">
+          <button className="icon-button mobile-navigation" title="服务与接口" aria-label="服务与接口" onClick={() => setSidebarOpen(true)}><PanelLeft size={18} /></button>
+          <div className="workspace-service">
+            <span className="workspace-service-name">{spec?.name || 'Swagger Aggregator'}</span>
+            <span className="workspace-service-url" title={source}>{source || '服务文档聚合'}</span>
+          </div>
+          <span className={`connection-mode ${mode}`}>{mode === 'proxy' ? <Network size={13} /> : <Radio size={13} />}{mode === 'proxy' ? '代理模式' : '直连模式'}</span>
+          <button className="icon-button" title="刷新文档" aria-label="刷新文档" onClick={retry} disabled={loading}><RefreshCw size={16} className={loading ? 'spin' : ''} /></button>
+        </header>
+        {loading ? (
+          <div className="document-loading" role="status"><LoaderCircle className="spin" size={24} /><span>{configState.loading ? '加载服务配置…' : '加载接口文档…'}</span></div>
+        ) : (
+          <MainContent key={`${scope}:${selectedEndpoint}`} operation={selectedOperation} apiData={apiData} spec={spec} mode={mode} styles={config?.styles} theme={theme} storageScope={scope}
+            onToggleTheme={() => setTheme(value => value === 'dark' ? 'light' : 'dark')} authToken={authToken}
+            onOpenSettings={() => setIsSettingsOpen(true)} onOpenExport={() => setIsExportOpen(true)} hasApiData={!!apiData}
+            error={error || (!spec ? '请通过管理页面添加服务。' : null)} onRetry={retry} />
+        )}
+      </div>
+      {isSettingsOpen && <SettingsModal key={scope} isOpen onClose={() => setIsSettingsOpen(false)} token={authToken}
+        onSaveToken={value => setTokens(previous => ({ ...previous, [scope]: value }))} spec={spec} mode={mode}
+        onReloadConfig={() => { setConfigRevision(value => value + 1); setIsSettingsOpen(false) }} />}
+      {isExportOpen && apiData && <ExportModal isOpen onClose={() => setIsExportOpen(false)} apiData={apiData} />}
+    </div>
+  )
+}
+
+export default App
