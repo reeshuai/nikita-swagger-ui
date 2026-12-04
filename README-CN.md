@@ -90,6 +90,8 @@ npm start
 
 两种模式均通过 `swaggerJsonUrl` 读取文档、通过 `apiBaseUrl` 发送接口调试请求。Swagger 2.0 文档会升级为 OpenAPI 3.0。代理模式的接口请求只允许访问该服务 `apiBaseUrl` 所在的源站；文档服务器仅通过配置的文档地址读取。
 
+代理模式的 GET/HEAD 接口响应保留上游缓存策略和 `ETag` 等校验头，浏览器可自动携带 `If-None-Match` 校验缓存，并在上游返回 `304` 后复用响应正文。缓存按 Authorization 区分。配置接口、文档读取及接口写入请求仍使用 `no-store`。
+
 Token 和调试参数保存在当前浏览器中，并按服务和文档隔离。
 
 ### 环境变量

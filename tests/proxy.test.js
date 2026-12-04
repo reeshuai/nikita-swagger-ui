@@ -25,8 +25,23 @@ async function listen(t, server) {
 async function fixture(t, { mode = 'proxy', adminToken = '', proxyTimeoutMs = 2000, enableTryPanel = true } = {}) {
   const upstreamRequests = []
   const upstream = http.createServer(async (req, res) => {
-    upstreamRequests.push({ method: req.method, url: req.url })
+    upstreamRequests.push({ method: req.method, url: req.url, headers: req.headers })
     if (req.url === '/slow') return
+    if (req.url.startsWith('/cached')) {
+      const options = new URL(req.url, 'http://localhost').searchParams
+      const etag = `"cached-${req.headers.authorization || 'anonymous'}"`
+      res.setHeader('ETag', etag)
+      res.setHeader('Last-Modified', 'Thu, 03 Dec 2026 00:00:00 GMT')
+      res.setHeader('Expires', 'Thu, 03 Dec 2026 00:00:00 GMT')
+      res.setHeader('Vary', options.get('vary') || 'Accept-Encoding')
+      if (!options.has('omitPolicy')) res.setHeader('Cache-Control', options.get('policy') || 'public, max-age=0, must-revalidate')
+      if (req.headers['if-none-match'] === etag || (!req.headers['if-none-match'] && req.headers['if-modified-since'] === res.getHeader('Last-Modified'))) {
+        res.writeHead(304)
+        return res.end()
+      }
+      res.setHeader('Content-Type', 'application/json')
+      return res.end(JSON.stringify({ cached: true }))
+    }
     if (req.url === '/gzip') {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' })
       return res.end(gzipSync(JSON.stringify({ gzip: true })))
@@ -129,6 +144,63 @@ test('streams multipart uploads and compressed responses', async t => {
   assert.match(upload.body, /filename="hello.txt"/)
   assert.match(upload.body, /file contents/)
   assert.deepEqual(await (await fetch(proxy(`${target}/gzip`))).json(), { gzip: true })
+})
+
+test('preserves API cache headers and forwards validators for bodyless 304 responses', async t => {
+  const { target, proxy, upstreamRequests } = await fixture(t)
+  const url = proxy(`${target}/cached`)
+  const headers = { Authorization: 'Bearer user-a' }
+  const first = await fetch(url, { headers })
+  assert.equal(first.status, 200)
+  assert.equal(first.headers.get('cache-control'), 'public, max-age=0, must-revalidate')
+  assert.equal(first.headers.get('etag'), '"cached-Bearer user-a"')
+  assert.equal(first.headers.get('last-modified'), 'Thu, 03 Dec 2026 00:00:00 GMT')
+  assert.equal(first.headers.get('expires'), 'Thu, 03 Dec 2026 00:00:00 GMT')
+  assert.equal(first.headers.get('vary'), 'Accept-Encoding, Authorization')
+  assert.deepEqual(await first.json(), { cached: true })
+  const cached = await fetch(url, { headers: { ...headers, 'If-None-Match': first.headers.get('etag') } })
+  assert.equal(cached.status, 304)
+  assert.equal(await cached.text(), '')
+  assert.equal(cached.headers.get('etag'), first.headers.get('etag'))
+  assert.equal(cached.headers.get('cache-control'), first.headers.get('cache-control'))
+  assert.equal(upstreamRequests.at(-1).headers['if-none-match'], first.headers.get('etag'))
+  const modified = await fetch(url, { headers: { ...headers, 'If-Modified-Since': first.headers.get('last-modified') } })
+  assert.equal(modified.status, 304)
+  assert.equal(upstreamRequests.at(-1).headers['if-modified-since'], first.headers.get('last-modified'))
+  const otherUser = await fetch(url, { headers: { Authorization: 'Bearer user-b', 'If-None-Match': first.headers.get('etag') } })
+  assert.equal(otherUser.status, 200)
+  assert.notEqual(otherUser.headers.get('etag'), first.headers.get('etag'))
+  await otherUser.arrayBuffer()
+  const head = await fetch(url, { method: 'HEAD', headers })
+  assert.equal(head.headers.get('cache-control'), first.headers.get('cache-control'))
+  assert.equal(await head.text(), '')
+})
+
+test('keeps upstream cache restrictions and Vary while config, documents and writes remain no-store', async t => {
+  const { base, target, proxy, store } = await fixture(t)
+  for (const policy of ['no-store', 'private, no-cache']) {
+    const response = await fetch(proxy(`${target}/cached?policy=${encodeURIComponent(policy)}`))
+    assert.equal(response.headers.get('cache-control'), policy)
+    await response.arrayBuffer()
+  }
+  for (const vary of ['*', 'Accept-Encoding, authorization']) {
+    const response = await fetch(proxy(`${target}/cached?vary=${encodeURIComponent(vary)}`))
+    assert.equal(response.headers.get('vary'), vary)
+    await response.arrayBuffer()
+  }
+  const unspecified = await fetch(proxy(`${target}/cached?omitPolicy=1`))
+  assert.equal(unspecified.headers.get('cache-control'), null)
+  await unspecified.arrayBuffer()
+  const write = await fetch(proxy(`${target}/cached`), { method: 'POST' })
+  assert.equal(write.headers.get('cache-control'), 'no-store')
+  await write.arrayBuffer()
+  const settings = await store.get()
+  await store.save({ ...settings, spes: [{ ...settings.spes[0], swaggerJsonUrl: `${target}/cached` }] })
+  for (const path of ['/api/aggregator/config', '/api/aggregator/admin/config', '/api/aggregator/specs/one/document']) {
+    const response = await fetch(`${base}${path}`)
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    await response.arrayBuffer()
+  }
 })
 
 test('rejects unknown services, unregistered origins, non-HTTP URLs and proxy calls in direct mode', async t => {

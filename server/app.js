@@ -28,12 +28,19 @@ function isSameHost(req) {
   }
 }
 
-function proxyRequest(req, res, target, timeoutMs) {
+function proxyRequest(req, res, target, timeoutMs, allowCache = false) {
   const transport = target.protocol === 'https:' ? https : http
   const headers = cleanHeaders(req.headers, ['host', 'origin', 'referer', 'cookie'])
   const upstream = transport.request(target, { method: req.method, headers }, response => {
     const responseHeaders = cleanHeaders(response.headers, ['set-cookie'])
-    responseHeaders['cache-control'] = 'no-store'
+    if (allowCache && ['GET', 'HEAD'].includes(req.method)) {
+      res.removeHeader('Cache-Control')
+      const vary = String(responseHeaders.vary || '').split(',').map(value => value.trim()).filter(Boolean)
+      if (!vary.some(value => value === '*' || value.toLowerCase() === 'authorization')) vary.push('Authorization')
+      responseHeaders.vary = vary.join(', ')
+    } else {
+      responseHeaders['cache-control'] = 'no-store'
+    }
     responseHeaders['x-content-type-options'] = 'nosniff'
     // Do not let an upstream HTML response execute under the aggregator's origin.
     responseHeaders['content-security-policy'] = "sandbox; default-src 'none'"
@@ -143,7 +150,7 @@ export function createApp({ config, configFile, store, staticDir, devMiddleware,
     } else {
       return res.status(404).json({ error: 'Unknown proxy endpoint' })
     }
-    proxyRequest(req, res, target, settings.proxyTimeoutMs)
+    proxyRequest(req, res, target, settings.proxyTimeoutMs, suffix.pathname === '/request')
   })
   app.use(AGGREGATOR_PATH, (req, res) => res.status(404).json({ error: 'Unknown aggregator endpoint' }))
   if (devMiddleware) {

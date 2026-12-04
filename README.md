@@ -90,6 +90,8 @@ The `/admin` page requires both account and password when authentication is enab
 
 Both modes read documents from `swaggerJsonUrl` and use `apiBaseUrl` for test requests. Swagger 2.0 documents are upgraded to OpenAPI 3.0. In proxy mode, API requests are restricted to the origin of that service's `apiBaseUrl`; the document server is accessed only through the configured document URL.
 
+Proxied GET/HEAD API responses retain upstream cache headers and validators such as `ETag`, allowing the browser to revalidate cached responses with `If-None-Match` and reuse the body after a `304`. Cache entries vary by Authorization. Configuration, document fetches, and API writes remain `no-store`.
+
 Tokens and request parameters are stored in the current browser, scoped by service and document.
 
 ### Environment variables
