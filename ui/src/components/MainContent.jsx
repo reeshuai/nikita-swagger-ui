@@ -141,9 +141,6 @@ function MainContent({ operation, apiData, spec, mode, styles, storageScope, the
           </div>}
         </div>
         {op.description && <p className="endpoint-desc">{op.description}</p>}
-        <div className="endpoint-meta">
-          <span className="meta-label">server:</span><span className="meta-value request-server" title={apiBaseUrl}>{apiBaseUrl}</span>
-        </div>
       </div>
       <div className={`content-body-split${!enableTryPanel || isTryPanelCollapsed ? ' try-panel-collapsed' : ''}`}>
         <DocPanel op={op} styles={styles} theme={theme} groupedParams={groupedParams} requestBodySchema={requestBodySchema} multipartSchema={multipartSchema}

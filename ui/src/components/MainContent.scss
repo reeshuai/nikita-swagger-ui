@@ -90,33 +90,6 @@
   line-height: 1.6;
 }
 
-.endpoint-meta {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-.meta-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.meta-label {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.meta-value {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-secondary);
-
-  &.auth {
-    color: var(--accent-warning);
-  }
-}
-
 .content-body-split {
   flex: 1;
   display: flex;
