@@ -1,9 +1,9 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
-import { Terminal, Server, ChevronDown, Search, X, LoaderCircle, RefreshCw, AlertCircle, SlidersHorizontal, ChevronsDownUp, ChevronsUpDown, Copy, Check } from 'lucide-react'
+import { Terminal, Server, ChevronDown, Search, X, LoaderCircle, RefreshCw, AlertCircle, ChevronsDownUp, ChevronsUpDown, Copy, Check } from 'lucide-react'
 import { configuredTextStyle } from '../utils/configuredStyle'
 import './Sidebar.scss'
 
-function Sidebar({ endpoints, selectedEndpoint, onSelectEndpoint, apiInfo, width, isShowLogo, specs, selectedSpec, mode, onSelectSpec, loading, configLoading, hasApiData, error, onRetry, tags = [], styles, theme }) {
+function Sidebar({ endpoints, selectedEndpoint, onSelectEndpoint, apiInfo, width, isShowLogo, specs, selectedSpec, onSelectSpec, loading, configLoading, hasApiData, error, onRetry, tags = [], styles, theme }) {
   const [searchTerm, setSearchTerm] = useState('')
   const [collapsedGroups, setCollapsedGroups] = useState(() => new Set())
   const [serviceMenuOpen, setServiceMenuOpen] = useState(false)
@@ -82,7 +82,7 @@ function Sidebar({ endpoints, selectedEndpoint, onSelectEndpoint, apiInfo, width
         </div>
         <div className="service-information">
           <span className="subtitle" title={apiInfo?.title}>{apiInfo?.title || selectedSpec?.id || 'API documentation'}</span>
-          {apiInfo?.version && <span className="api-version">v{apiInfo.version}</span>}
+          {apiInfo?.version && <span className="api-version" title={`v${apiInfo.version}`}>v{apiInfo.version}</span>}
           <span className={`service-status ${loading ? 'loading' : error ? 'error' : hasApiData ? 'ready' : ''}`}>
             <span />{loading ? '连接中' : error ? '连接失败' : hasApiData ? `${endpoints.length} 个接口` : '未连接'}
           </span>
@@ -113,12 +113,12 @@ function Sidebar({ endpoints, selectedEndpoint, onSelectEndpoint, apiInfo, width
           ) : Object.entries(groupedEndpoints).map(([group, entries]) => (
             <div key={group} className="nav-group">
               <button type="button" className="nav-group-heading" aria-expanded={!collapsedGroups.has(group)} onClick={() => toggleGroup(group)}>
-                <span className="group-label" style={configuredTextStyle(styles, 'group-label', theme)}>{group}</span>
+                <span className="group-label" title={group} style={configuredTextStyle(styles, 'group-label', theme)}>{group}</span>
+                {tagDescriptions.get(group) && <span className="tag-description" title={tagDescriptions.get(group)} style={configuredTextStyle(styles, 'tag-description', theme)}>{tagDescriptions.get(group)}</span>}
                 <span className="group-count">{entries.length}</span>
                 <ChevronDown size={14} className={`nav-group-chevron ${collapsedGroups.has(group) ? 'collapsed' : ''}`} />
               </button>
               {!collapsedGroups.has(group) && <div className="nav-group-content">
-                {tagDescriptions.get(group) && <span className="tag-description" title={tagDescriptions.get(group)} style={configuredTextStyle(styles, 'tag-description', theme)}>{tagDescriptions.get(group)}</span>}
                 {entries.map(endpoint => {
                 const key = `${endpoint.method} ${endpoint.path}`
                 return (
@@ -138,7 +138,6 @@ function Sidebar({ endpoints, selectedEndpoint, onSelectEndpoint, apiInfo, width
           ))}
         </div>
       </nav>
-      <div className="sidebar-footer"><span className={`footer-mode-dot ${mode}`} />{mode === 'proxy' ? 'Node.js Proxy' : 'Browser Direct'}<a href="/admin" title="配置管理" aria-label="配置管理"><SlidersHorizontal size={15} /></a></div>
     </aside>
   )
 }

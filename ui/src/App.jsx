@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { PanelLeft, RefreshCw, Network, Radio, LoaderCircle } from 'lucide-react'
+import { PanelLeft, PanelRightClose, PanelRightOpen, RefreshCw, Network, Radio, LoaderCircle, Lock, Sun, Moon, Settings, Download } from 'lucide-react'
 import { AGGREGATOR_PATH, DEFAULT_UI_CONFIG, MIN_SIDEBAR_WIDTH, normalizeConfig } from '../../shared/config.js'
 import { documentUrl, parseEndpoints, readStorage, writeStorage } from './utils/aggregator'
 import { normalizeDocument } from './utils/document'
@@ -19,6 +19,7 @@ function App() {
   const [selectedEndpoints, setSelectedEndpoints] = useState(() => readStorage('aggregator.endpoints', {}))
   const [tokens, setTokens] = useState(() => readStorage('aggregator.tokens', {}))
   const [theme, setTheme] = useState(() => readStorage('aggregator.theme', 'dark'))
+  const [tryPanelCollapsed, setTryPanelCollapsed] = useState(() => readStorage('aggregator.tryPanelCollapsed', false) === true)
   const [sidebarWidth, setSidebarWidth] = useState(() => {
     const value = Number(readStorage('aggregator.sidebarWidth', 340))
     return Number.isFinite(value) ? Math.max(MIN_SIDEBAR_WIDTH, value) : 340
@@ -104,6 +105,7 @@ function App() {
     document.documentElement.setAttribute('data-theme', theme)
     writeStorage('aggregator.theme', theme)
   }, [theme])
+  useEffect(() => { writeStorage('aggregator.tryPanelCollapsed', tryPanelCollapsed) }, [tryPanelCollapsed])
   useEffect(() => {
     if (!spec) return
     writeStorage('aggregator.service', spec.id)
@@ -139,7 +141,7 @@ function App() {
           setSelectedEndpoints(previous => ({ ...previous, [scope]: value }))
           setSidebarOpen(false)
         }}
-        apiInfo={apiData?.info} width={effectiveSidebarWidth} isShowLogo={config?.isShowLogo ?? false} specs={config?.spes || []} selectedSpec={spec} mode={mode}
+        apiInfo={apiData?.info} width={effectiveSidebarWidth} isShowLogo={config?.isShowLogo ?? false} specs={config?.spes || []} selectedSpec={spec}
         onSelectSpec={id => { setSelectedId(id); setIsExportOpen(false) }}
         loading={loading} configLoading={configState.loading} hasApiData={!!apiData} error={error} onRetry={retry} />
       <div className="resize-handle" onMouseDown={event => {
@@ -150,18 +152,28 @@ function App() {
         <header className="workspace-header">
           <button className="icon-button mobile-navigation" title="服务与接口" aria-label="服务与接口" onClick={() => setSidebarOpen(true)}><PanelLeft size={18} /></button>
           <div className="workspace-service">
-            <span className="workspace-service-name">{spec?.name || 'Swagger Aggregator'}</span>
-            <span className="workspace-service-url" title={source}>{source || '服务文档聚合'}</span>
+            <div className="workspace-service-information">
+              <span className="workspace-service-name" title={spec?.name}>{spec?.name || 'Swagger Aggregator'}</span>
+              <span className="workspace-service-url" title={source}>{source || '服务文档聚合'}</span>
+            </div>
+            <div className="workspace-service-mode" title={mode === 'proxy' ? 'Node.js Proxy' : 'Browser Direct'}>
+              <span className={`connection-mode ${mode}`}>{mode === 'proxy' ? <Network size={13} /> : <Radio size={13} />}{mode === 'proxy' ? '代理模式' : '直连模式'}</span>
+            </div>
+            <div className="workspace-service-actions" role="toolbar" aria-label="服务操作">
+              <button className="icon-button" title="刷新文档" aria-label="刷新文档" onClick={retry} disabled={loading}><RefreshCw size={16} className={loading ? 'spin' : ''} /></button>
+              <button className="icon-button" title="切换主题" aria-label="切换主题" onClick={() => setTheme(value => value === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</button>
+              <button className="icon-button" title="导出文档" aria-label="导出文档" onClick={() => setIsExportOpen(true)} disabled={!apiData}><Download size={17} /></button>
+              <button className="icon-button" title="服务设置" aria-label="服务设置" onClick={() => setIsSettingsOpen(true)} disabled={!spec}><Lock size={17} /></button>
+              <a className="icon-button" href="/admin" title="配置管理" aria-label="配置管理"><Settings size={17} /></a>
+              <button className="icon-button" title={tryPanelCollapsed ? '展开测试面板' : '收起测试面板'} aria-label={tryPanelCollapsed ? '展开测试面板' : '收起测试面板'} aria-controls="try-panel" aria-expanded={!tryPanelCollapsed} disabled={!selectedOperation} onClick={() => setTryPanelCollapsed(value => !value)}>{tryPanelCollapsed ? <PanelRightOpen size={17} /> : <PanelRightClose size={17} />}</button>
+            </div>
           </div>
-          <span className={`connection-mode ${mode}`}>{mode === 'proxy' ? <Network size={13} /> : <Radio size={13} />}{mode === 'proxy' ? '代理模式' : '直连模式'}</span>
-          <button className="icon-button" title="刷新文档" aria-label="刷新文档" onClick={retry} disabled={loading}><RefreshCw size={16} className={loading ? 'spin' : ''} /></button>
         </header>
         {loading ? (
           <div className="document-loading" role="status"><LoaderCircle className="spin" size={24} /><span>{configState.loading ? '加载服务配置…' : '加载接口文档…'}</span></div>
         ) : (
           <MainContent key={`${scope}:${selectedEndpoint}`} operation={selectedOperation} apiData={apiData} spec={spec} mode={mode} styles={config?.styles} theme={theme} storageScope={scope}
-            onToggleTheme={() => setTheme(value => value === 'dark' ? 'light' : 'dark')} authToken={authToken}
-            onOpenSettings={() => setIsSettingsOpen(true)} onOpenExport={() => setIsExportOpen(true)} hasApiData={!!apiData}
+            authToken={authToken} isTryPanelCollapsed={tryPanelCollapsed} hasApiData={!!apiData}
             error={error || (!spec ? '请通过管理页面添加服务。' : null)} onRetry={retry} />
         )}
       </div>

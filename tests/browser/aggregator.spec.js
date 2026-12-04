@@ -35,10 +35,11 @@ test('switches Swagger 2/3 sources and isolates parameters, headers and tokens',
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('/items/{id}')
   await expect(pathItem.getByRole('button', { name: '复制路径 /items/{id}' })).toHaveAttribute('title', '已复制路径')
   const tryPanel = page.locator('.try-panel')
-  await tryPanel.getByRole('button', { name: '收起测试面板' }).click()
+  const serviceToolbar = page.locator('.workspace-service')
+  await serviceToolbar.getByRole('button', { name: '收起测试面板' }).click()
   await expect(tryPanel).toHaveClass(/collapsed/)
   await expect(tryPanel.locator('.code-box')).toBeHidden()
-  await expect(tryPanel).toHaveCSS('width', '48px')
+  await expect(tryPanel).toBeHidden()
   await expect.poll(() => page.evaluate(() => localStorage.getItem('aggregator.tryPanelCollapsed'))).toBe('true')
   await page.getByRole('button', { name: /POST.*\/upload/ }).click()
   await expect(page.getByRole('heading', { name: '/upload' })).toBeVisible()
@@ -46,7 +47,10 @@ test('switches Swagger 2/3 sources and isolates parameters, headers and tokens',
   await page.getByRole('button', { name: /GET.*\/items/ }).click()
   await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
   await expect(page.locator('.try-panel')).toHaveClass(/collapsed/)
-  await tryPanel.getByRole('button', { name: '展开测试面板' }).click()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
+  await expect(tryPanel).toBeHidden()
+  await serviceToolbar.getByRole('button', { name: '展开测试面板' }).click()
   await expect(tryPanel.locator('.code-box')).toBeVisible()
   await expect(page.locator('.nav-group').filter({ hasText: 'Items' })).toContainText('Operations for item resources.')
   await expect(page.locator('.group-label').first()).toHaveCSS('font-size', '14px')
@@ -96,7 +100,7 @@ test('switches Swagger 2/3 sources and isolates parameters, headers and tokens',
   await page.getByRole('textbox', { name: 'path id', exact: true }).fill('visa-id')
   await page.getByRole('textbox', { name: 'query q', exact: true }).fill('visa query')
   await page.getByRole('textbox', { name: 'header X-Tenant', exact: true }).fill('visa-tenant')
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('button', { name: '服务设置', exact: true }).click()
   await page.getByLabel('Bearer Token').fill('visa-token')
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
@@ -341,7 +345,7 @@ test('uploads files and exports only HTTP operations', async ({ page }) => {
   await page.getByLabel('body file', { exact: true }).setInputFiles({ name: 'test.txt', mimeType: 'text/plain', buffer: Buffer.from('upload payload') })
   await page.getByRole('button', { name: 'send request', exact: true }).click()
   await expect(page.locator('.response-display')).toContainText('upload payload')
-  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  await page.getByRole('button', { name: '导出文档', exact: true }).click()
   await expect(page.locator('.export-selected-item')).toHaveCount(2)
   const downloadEvent = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Export JSON', exact: true }).click()
@@ -361,10 +365,10 @@ test('desktop and mobile layouts fit their viewport with working mobile navigati
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy()
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.getByRole('button', { name: '服务与接口', exact: true })).toBeVisible()
-  await page.locator('.try-panel').getByRole('button', { name: '收起测试面板' }).click()
+  await page.locator('.workspace-service').getByRole('button', { name: '收起测试面板' }).click()
   await expect(page.locator('.try-panel .code-box')).toBeHidden()
-  await expect(page.locator('.try-panel')).toHaveCSS('width', '390px')
-  await page.locator('.try-panel').getByRole('button', { name: '展开测试面板' }).click()
+  await expect(page.locator('.try-panel')).toBeHidden()
+  await page.locator('.workspace-service').getByRole('button', { name: '展开测试面板' }).click()
   await page.getByRole('button', { name: '服务与接口', exact: true }).click()
   await selectService(page, 'product-api')
   await page.getByRole('button', { name: /GET.*\/items/ }).click()
@@ -375,6 +379,72 @@ test('desktop and mobile layouts fit their viewport with working mobile navigati
   await expect(page.getByLabel('服务 ID 1', { exact: true })).toHaveValue('visa-api')
   await page.screenshot({ path: 'test-results/mobile-admin.png', fullPage: true })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy()
+})
+
+test('workspace groups service actions and keeps sidebar metadata on one line at narrow widths', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
+  const service = page.locator('.workspace-service')
+  for (const name of ['刷新文档', '切换主题', '导出文档', '服务设置', '收起测试面板']) {
+    await expect(service.getByRole('button', { name, exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name, exact: true })).toHaveCount(1)
+  }
+  await expect(service.getByRole('link', { name: '配置管理', exact: true })).toHaveAttribute('href', '/admin')
+  await expect(service.locator('.connection-mode')).toHaveText('代理模式')
+  await expect(service.locator('.connection-engine')).toHaveCount(0)
+  await expect(page.locator('.sidebar-footer, .content-toolbar, .try-panel-toggle')).toHaveCount(0)
+  await service.getByRole('button', { name: '切换主题', exact: true }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await service.getByRole('button', { name: '服务设置', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: '服务设置', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '关闭设置' }).click()
+  await service.getByRole('button', { name: '导出文档', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Export API', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.getByRole('button', { name: 'java', exact: true }).click()
+  const docWidth = (await page.locator('.doc-panel').boundingBox()).width
+  await service.getByRole('button', { name: '收起测试面板' }).click()
+  await expect(page.locator('.try-panel')).toBeHidden()
+  expect((await page.locator('.doc-panel').boundingBox()).width).toBeGreaterThan(docWidth)
+  await expect(service.getByRole('button', { name: '展开测试面板' })).toHaveAttribute('aria-expanded', 'false')
+  await service.getByRole('button', { name: '展开测试面板' }).click()
+  await expect(page.getByRole('button', { name: 'java', exact: true })).toHaveClass(/active/)
+
+  for (const width of [260, 340, 600]) {
+    await page.evaluate(value => localStorage.setItem('aggregator.sidebarWidth', String(value)), width)
+    await page.reload()
+    await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
+    const layout = await page.evaluate(() => {
+      const singleRow = elements => {
+        const centers = elements.map(element => {
+          const box = element.getBoundingClientRect()
+          return box.y + box.height / 2
+        })
+        return Math.max(...centers) - Math.min(...centers) < 2
+      }
+      const info = document.querySelector('.service-information')
+      return {
+        infoSingleRow: singleRow([...info.children]),
+        infoFits: info.scrollWidth <= info.clientWidth,
+        groupsSingleRow: [...document.querySelectorAll('.nav-group-heading')].every(heading => singleRow([...heading.children])),
+      }
+    })
+    expect(layout).toEqual({ infoSingleRow: true, infoFits: true, groupsSingleRow: true })
+  }
+  await page.getByRole('button', { name: '全部收起' }).click()
+  await expect(page.locator('.nav-item')).toHaveCount(0)
+  await expect(page.locator('.tag-description').first()).toBeVisible()
+  await expect(page.locator('.tag-description').first()).toHaveAttribute('title', 'Operations for item resources.')
+  await page.screenshot({ path: 'test-results/workspace-light-toolbar.png', fullPage: true })
+  for (const width of [1024, 800, 390, 320]) {
+    await page.setViewportSize({ width, height: 740 })
+    for (const button of await service.locator('.workspace-service-actions > *').all()) {
+      await expect(button).toBeInViewport({ ratio: 1 })
+    }
+    expect(await service.evaluate(element => element.scrollWidth <= element.clientWidth)).toBeTruthy()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+  }
+  await page.screenshot({ path: 'test-results/workspace-mobile-toolbar.png', fullPage: true })
 })
 
 test('admin login protects configuration and keeps credentials out of browser storage', async ({ page, request }) => {
