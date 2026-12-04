@@ -1,6 +1,6 @@
 export const AGGREGATOR_PATH = '/api/aggregator'
 export const MIN_SIDEBAR_WIDTH = 260
-export const DEFAULT_UI_CONFIG = { isShowLogo: false, enableTryPanel: false, sidebarMaxWidth: '600px' }
+export const DEFAULT_UI_CONFIG = { isShowLogo: false, logoText: 'Swagger Aggregator', enableTryPanel: false, sidebarMaxWidth: '900px' }
 export const DEFAULT_LOG_CONFIG = { logDirectory: './logs', logRetentionDays: 7 }
 export const DEFAULT_PROXY_TIMEOUT_MS = 15000
 export const MAX_PROXY_TIMEOUT_MS = 2147483647
@@ -88,13 +88,17 @@ export function normalizeConfig(input) {
   }
   const isShowLogo = input.isShowLogo ?? DEFAULT_UI_CONFIG.isShowLogo
   if (typeof isShowLogo !== 'boolean') throw new Error('isShowLogo must be a boolean')
+  const logoText = input.logoText === undefined ? DEFAULT_UI_CONFIG.logoText : input.logoText
+  if (typeof logoText !== 'string' || !logoText.trim() || logoText.trim().length > 100 || /[\r\n]/.test(logoText)) {
+    throw new Error('logoText must be a non-empty single-line string of up to 100 characters')
+  }
   const enableTryPanel = input.enableTryPanel === undefined ? DEFAULT_UI_CONFIG.enableTryPanel : input.enableTryPanel
   if (typeof enableTryPanel !== 'boolean') throw new Error('enableTryPanel must be a boolean')
   const width = input.sidebarMaxWidth ?? DEFAULT_UI_CONFIG.sidebarMaxWidth
   const widthInPixels = typeof width === 'string' && /^\d+px$/.test(width.trim())
     ? Number(width.trim().slice(0, -2)) : width
   if (!Number.isSafeInteger(widthInPixels) || widthInPixels < MIN_SIDEBAR_WIDTH) {
-    throw new Error(`sidebarMaxWidth must be an integer of at least ${MIN_SIDEBAR_WIDTH} pixels, such as 600 or "600px"`)
+    throw new Error(`sidebarMaxWidth must be an integer of at least ${MIN_SIDEBAR_WIDTH} pixels, such as 900 or "900px"`)
   }
   const logDirectory = input.logDirectory === undefined ? DEFAULT_LOG_CONFIG.logDirectory : input.logDirectory
   if (typeof logDirectory !== 'string' || !logDirectory.trim() || /[\r\n]/.test(logDirectory)) {
@@ -123,5 +127,5 @@ export function normalizeConfig(input) {
     return { id, name, apiBaseUrl, swaggerJsonUrl }
   })
   const styles = normalizeStyles(input.styles)
-  return { mode, proxyTimeoutMs, isShowLogo, enableTryPanel, sidebarMaxWidth: `${widthInPixels}px`, logDirectory: logDirectory.trim(), logRetentionDays, styles, spes }
+  return { mode, proxyTimeoutMs, isShowLogo, logoText: logoText.trim(), enableTryPanel, sidebarMaxWidth: `${widthInPixels}px`, logDirectory: logDirectory.trim(), logRetentionDays, styles, spes }
 }

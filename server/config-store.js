@@ -38,10 +38,11 @@ export class ConfigStore {
     const missingAccount = !Object.hasOwn(stored, 'adminAccount')
     const missingProxyTimeout = !Object.hasOwn(stored, 'proxyTimeoutMs')
     const missingTryPanel = !Object.hasOwn(stored, 'enableTryPanel')
+    const missingLogoText = !Object.hasOwn(stored, 'logoText')
     const hasLegacyServiceFields = (stored.spes ?? stored.specs)?.some(entry => entry && (
       Object.hasOwn(entry, 'baseUrl') || Object.hasOwn(entry, 'swaggerJsonPath')
     ))
-    if (missingAccount || missingProxyTimeout || missingTryPanel || hasLegacyServiceFields) {
+    if (missingAccount || missingProxyTimeout || missingTryPanel || missingLogoText || hasLegacyServiceFields) {
       await this.save({ ...stored, adminAccount: missingAccount ? createAdminAccount() : stored.adminAccount })
     }
     const config = await this.get()
