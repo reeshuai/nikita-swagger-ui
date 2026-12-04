@@ -180,6 +180,42 @@ test('retries a failed initial configuration request without starting a polling 
   expect(configRequests).toBe(2)
 })
 
+test('admin anchors track scrolling and style headings stay visible across themes and widths', async ({ page }) => {
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('/admin')
+  await expect(page.getByLabel('服务 ID 1', { exact: true })).toHaveValue('visa-api')
+  const nav = page.getByRole('navigation', { name: '配置导航' })
+  await expect(nav.getByRole('link')).toHaveCount(5)
+  for (const theme of ['dark', 'light']) {
+    if (theme === 'light') await page.getByRole('button', { name: '切换主题', exact: true }).click()
+    for (const width of [1440, 1024, 390, 320]) {
+      await page.setViewportSize({ width, height: 640 })
+      await page.evaluate(() => window.scrollTo(0, 0))
+      await expect(nav.getByRole('link', { name: '连接模式', exact: true })).toHaveAttribute('aria-current', 'location')
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy()
+      const fonts = await page.locator('.admin-connection-options label, .admin-appearance-options label').evaluateAll(
+        labels => [...new Set(labels.map(label => getComputedStyle(label).fontSize))],
+      )
+      expect(fonts).toEqual(['13px'])
+      await nav.getByRole('link', { name: '文档样式', exact: true }).click()
+      await expect(nav.getByRole('link', { name: '文档样式', exact: true })).toHaveAttribute('aria-current', 'location')
+      await page.evaluate(() => window.scrollBy(0, 100))
+      const toolbar = await page.locator('.admin-config > .admin-title-row').boundingBox()
+      const stylesHeader = await page.locator('.admin-styles-header').boundingBox()
+      expect(Math.abs(stylesHeader.y - toolbar.y - toolbar.height)).toBeLessThan(2)
+      await expect(page.getByRole('button', { name: '保存配置', exact: true })).toBeInViewport()
+      await page.screenshot({ path: `test-results/admin-sticky-${theme}-${width}.png` })
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+      await expect(nav.getByRole('link', { name: '服务配置', exact: true })).toHaveAttribute('aria-current', 'location')
+    }
+  }
+  await page.getByRole('tab', { name: 'JSON', exact: true }).click()
+  await expect(page.getByLabel('JSON 配置')).toBeVisible()
+  await expect(page.getByLabel('JSON 配置')).toHaveCSS('height', '320px')
+  expect(errors).toEqual([])
+})
+
 test('admin saves change the open workspace immediately and direct mode reaches the upstream', async ({ page, context }) => {
   await page.goto('/')
   await expect(page.locator('.connection-mode')).toHaveText('代理模式')
@@ -210,6 +246,37 @@ test('admin saves change the open workspace immediately and direct mode reaches 
   await expect(page.locator('.response-display')).toContainText('/items/direct-id')
   await admin.reload()
   await expect(admin.getByLabel('显示名称 1', { exact: true })).toHaveValue('Updated visa service')
+})
+
+test('admin reorders complete services and persists their order in JSON and after reload', async ({ page }) => {
+  await page.goto('/admin')
+  const ids = page.locator('.admin-service-row input[aria-label^="服务 ID "]')
+  await expect(ids).toHaveCount(baseline.spes.length)
+  await expect(page.getByRole('button', { name: '上移服务 1', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: `下移服务 ${baseline.spes.length}`, exact: true })).toBeDisabled()
+  await page.getByLabel('显示名称 1', { exact: true }).fill('Reordered service')
+  await page.getByRole('button', { name: '下移服务 1', exact: true }).click()
+  await expect(ids.nth(0)).toHaveValue(baseline.spes[1].id)
+  await expect(ids.nth(1)).toHaveValue(baseline.spes[0].id)
+  await expect(page.getByLabel('显示名称 2', { exact: true })).toHaveValue('Reordered service')
+  await expect(page.getByLabel('接口请求地址 2', { exact: true })).toHaveValue(baseline.spes[0].apiBaseUrl)
+  await expect(page.getByLabel('Swagger JSON 地址 2', { exact: true })).toHaveValue(baseline.spes[0].swaggerJsonUrl)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: '上移服务 2', exact: true }).click()
+  await expect(ids.first()).toHaveValue(baseline.spes[0].id)
+  await page.getByRole('button', { name: '下移服务 1', exact: true }).click()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy()
+  await page.getByRole('tab', { name: 'JSON', exact: true }).click()
+  const config = JSON.parse(await page.getByLabel('JSON 配置').inputValue())
+  expect(config.spes.map(service => service.id)).toEqual([
+    baseline.spes[1].id, baseline.spes[0].id, ...baseline.spes.slice(2).map(service => service.id),
+  ])
+  await page.getByRole('button', { name: '保存配置', exact: true }).click()
+  await expect(page.getByRole('status')).toHaveText('配置已保存并生效')
+  await page.reload()
+  await expect(ids.first()).toHaveValue(baseline.spes[1].id)
+  await expect(ids.nth(1)).toHaveValue(baseline.spes[0].id)
+  await expect(page.getByLabel('显示名称 2', { exact: true })).toHaveValue('Reordered service')
 })
 
 test('admin test panel switch controls visibility and proxy access without changing collapse preference', async ({ page, context, request }) => {
@@ -334,20 +401,24 @@ test('logo visibility and sidebar drag limits follow live configuration and save
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
   await expect(page.locator('.logo-row')).toHaveCount(0)
-  await page.evaluate(() => localStorage.setItem('aggregator.sidebarWidth', '900'))
+  await page.evaluate(() => localStorage.setItem('aggregator.sidebarWidth', '1200'))
   await page.reload()
-  await expect(page.locator('.sidebar')).toHaveCSS('width', '600px')
+  await expect(page.locator('.sidebar')).toHaveCSS('width', '900px')
   await dragTo(1100)
-  await expect(page.locator('.sidebar')).toHaveCSS('width', '600px')
+  await expect(page.locator('.sidebar')).toHaveCSS('width', '900px')
   const admin = await context.newPage()
   await admin.goto('/admin')
   await expect(admin.getByRole('checkbox', { name: '显示 Logo', exact: true })).not.toBeChecked()
-  await expect(admin.getByRole('spinbutton', { name: '侧边栏最大宽度（px）', exact: true })).toHaveValue('600')
+  await expect(admin.getByLabel('Logo 文字', { exact: true })).toHaveValue('Swagger Aggregator')
+  await expect(admin.getByRole('spinbutton', { name: '侧边栏最大宽度（px）', exact: true })).toHaveValue('900')
   await admin.getByRole('checkbox', { name: '显示 Logo', exact: true }).check()
+  await admin.getByLabel('Logo 文字', { exact: true }).fill('团队 API 文档')
   await admin.getByRole('spinbutton', { name: '侧边栏最大宽度（px）', exact: true }).fill('720')
   await admin.getByRole('button', { name: '保存配置' }).click()
   await expect(admin.getByRole('status')).toHaveText('配置已保存并生效')
   await expect(page.locator('.logo-row')).toBeVisible()
+  await expect(page.locator('.logo-text')).toHaveText('团队 API 文档')
+  await expect(admin.locator('.admin-brand')).toHaveText('团队 API 文档')
   await dragTo(1100)
   await expect(page.locator('.sidebar')).toHaveCSS('width', '720px')
   await page.screenshot({ path: 'test-results/sidebar-logo-visible.png', fullPage: true })
@@ -364,8 +435,43 @@ test('logo visibility and sidebar drag limits follow live configuration and save
   await dragTo(50)
   await expect(page.locator('.sidebar')).toHaveCSS('width', '260px')
   await admin.reload()
+  await expect(admin.getByLabel('Logo 文字', { exact: true })).toHaveValue('团队 API 文档')
   await expect(admin.getByRole('checkbox', { name: '显示 Logo', exact: true })).not.toBeChecked()
   await expect(admin.getByRole('spinbutton', { name: '侧边栏最大宽度（px）', exact: true })).toHaveValue('420')
+})
+
+test('logo text controls tab titles even when the logo is hidden and before admin login', async ({ page, context, request }) => {
+  await page.goto('/')
+  await expect(page).toHaveTitle('Swagger Aggregator')
+  const admin = await context.newPage()
+  await admin.goto('/admin')
+  await expect(admin).toHaveTitle('Swagger Aggregator')
+  await admin.getByRole('tab', { name: 'JSON', exact: true }).click()
+  const config = JSON.parse(await admin.getByLabel('JSON 配置').inputValue())
+  await admin.getByLabel('JSON 配置').fill(JSON.stringify({ ...config, logoText: '团队 API <文档>', isShowLogo: false }))
+  await admin.getByRole('button', { name: '保存配置', exact: true }).click()
+  await expect(admin.getByRole('status')).toHaveText('配置已保存并生效')
+  await expect(admin).toHaveTitle('团队 API <文档>')
+  await expect(page).toHaveTitle('团队 API <文档>')
+  await expect(page.locator('.logo-row')).toHaveCount(0)
+  await page.reload()
+  await expect(page).toHaveTitle('团队 API <文档>')
+  await admin.reload()
+  await expect(admin).toHaveTitle('团队 API <文档>')
+  const protectedUrl = 'http://127.0.0.1:4179'
+  const headers = { Authorization: `Basic ${Buffer.from('管理员12345:browser-admin-secret').toString('base64')}` }
+  const snapshot = await (await request.get(`${protectedUrl}/api/aggregator/admin/config`, { headers })).json()
+  try {
+    const saved = await request.put(`${protectedUrl}/api/aggregator/config`, {
+      headers: { ...headers, 'If-Match': snapshot.revision }, data: { ...snapshot.config, logoText: 'Protected API' },
+    })
+    expect(saved.ok()).toBeTruthy()
+    await admin.goto(`${protectedUrl}/admin`)
+    await expect(admin.getByRole('heading', { name: '管理登录', exact: true })).toBeVisible()
+    await expect(admin).toHaveTitle('Protected API')
+  } finally {
+    await request.put(`${protectedUrl}/api/aggregator/config`, { headers, data: snapshot.config })
+  }
 })
 
 test('admin edits per-theme document colors and persists style changes', async ({ page }) => {
@@ -401,6 +507,17 @@ test('admin updates the log directory and retention period', async ({ page }) =>
   await page.getByLabel('日志保留天数').fill('14')
   await page.getByRole('button', { name: '保存配置' }).click()
   await expect(page.getByRole('status')).toHaveText('配置已保存并生效')
+  await expect(page.getByRole('status')).toHaveCSS('position', 'fixed')
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 640 })
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    await expect(page.getByRole('status')).toBeInViewport()
+    const notice = await page.getByRole('status').boundingBox()
+    expect(notice.y).toBe(16)
+    expect(Math.abs(notice.x + notice.width / 2 - width / 2)).toBeLessThan(1)
+  }
+  await page.getByRole('button', { name: '关闭提示', exact: true }).click()
+  await expect(page.getByRole('status')).toHaveCount(0)
   await page.reload()
   await expect(page.getByLabel('日志输出目录')).toHaveValue('./test-logs')
   await expect(page.getByLabel('日志保留天数')).toHaveValue('14')

@@ -177,7 +177,7 @@ test('admin saves persist immediately, require configured token and reject stale
   })).json()
   assert.equal(snapshot.requiresAuth, true)
   const url = `${base}/api/aggregator/config`
-  const settings = { mode: 'direct', proxyTimeoutMs: 15000, isShowLogo: false, enableTryPanel: false, sidebarMaxWidth: '600px', logDirectory: './logs', logRetentionDays: 7, styles: normalizeConfig({ spes: [] }).styles, spes: [] }
+  const settings = normalizeConfig({ mode: 'direct', spes: [] })
   const headers = { 'Content-Type': 'application/json', 'If-Match': snapshot.revision }
   assert.equal((await fetch(url, { method: 'PUT', headers, body: JSON.stringify(settings) })).status, 401)
   Object.assign(headers, adminHeaders('admin-secret'))

@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback } from 'react'
-import { ArrowLeft, Plus, Trash2, Save, RefreshCw, Terminal, CheckCircle2, AlertCircle, List, Code, Moon, Sun, LogIn, LogOut } from 'lucide-react'
-import { AGGREGATOR_PATH, DEFAULT_PROXY_TIMEOUT_MS, DEFAULT_STYLE_CONFIG, MAX_PROXY_TIMEOUT_MS, MIN_SIDEBAR_WIDTH, normalizeConfig } from '../../../shared/config.js'
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { ArrowLeft, ArrowUp, ArrowDown, Plus, Trash2, Save, RefreshCw, Terminal, CheckCircle2, AlertCircle, List, Code, Moon, Sun, LogIn, LogOut, X } from 'lucide-react'
+import { AGGREGATOR_PATH, DEFAULT_PROXY_TIMEOUT_MS, DEFAULT_STYLE_CONFIG, DEFAULT_UI_CONFIG, MAX_PROXY_TIMEOUT_MS, MIN_SIDEBAR_WIDTH, normalizeConfig } from '../../../shared/config.js'
 import { readStorage, writeStorage } from '../utils/aggregator'
 import './AdminPage.scss'
 
@@ -30,6 +30,69 @@ const STYLE_LABELS = {
   'param-type': '字段类型',
 }
 
+const ADMIN_SECTIONS = [
+  { id: 'connection', label: '连接模式' },
+  { id: 'appearance', label: '界面设置' },
+  { id: 'logs', label: '日志设置' },
+  { id: 'styles', label: '文档样式' },
+  { id: 'services', label: '服务配置' },
+]
+
+function AdminSectionNav({ contentRef, toolbarRef, enabled }) {
+  const [active, setActive] = useState(ADMIN_SECTIONS[0].id)
+  useEffect(() => {
+    if (!enabled) return
+    const content = contentRef.current
+    const toolbar = toolbarRef.current
+    let frame = 0
+    const update = () => {
+      frame = 0
+      const threshold = toolbar.getBoundingClientRect().bottom + 16
+      content.style.setProperty('--admin-toolbar-height', `${toolbar.offsetHeight}px`)
+      let current = ADMIN_SECTIONS[0].id
+      for (const { id } of ADMIN_SECTIONS) {
+        if (content.querySelector(`#admin-${id}`).getBoundingClientRect().top <= threshold) current = id
+      }
+      // The last section can be too short to reach the sticky toolbar.
+      if (window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) {
+        current = ADMIN_SECTIONS.at(-1).id
+      }
+      setActive(current)
+    }
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update)
+    }
+    const observer = new ResizeObserver(schedule)
+    observer.observe(content)
+    observer.observe(toolbar)
+    window.addEventListener('scroll', schedule, { passive: true })
+    window.addEventListener('resize', schedule)
+    schedule()
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+      window.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', schedule)
+    }
+  }, [contentRef, toolbarRef, enabled])
+
+  return (
+    <nav className="admin-nav" aria-label="配置导航">
+      <span className="admin-nav-title">配置导航</span>
+      <ol className="admin-nav-track">
+        {ADMIN_SECTIONS.map(({ id, label }) => (
+          <li key={id}>
+            <a href={`#admin-${id}`} aria-current={active === id ? 'location' : undefined}>
+              <span className="admin-nav-dot" aria-hidden="true" />
+              {label}
+            </a>
+          </li>
+        ))}
+      </ol>
+    </nav>
+  )
+}
+
 function pickerColor(value) {
   if (/^#[\da-f]{6}$/i.test(value)) return value
   if (/^#[\da-f]{3}$/i.test(value)) return `#${[...value.slice(1)].map(char => char + char).join('')}`
@@ -37,6 +100,8 @@ function pickerColor(value) {
 }
 
 function AdminPage() {
+  const contentRef = useRef(null)
+  const toolbarRef = useRef(null)
   const [config, setConfig] = useState(() => normalizeConfig({ spes: [] }))
   const [savedConfig, setSavedConfig] = useState(null)
   const [revision, setRevision] = useState('')
@@ -51,6 +116,26 @@ function AdminPage() {
   const [json, setJson] = useState('')
   const [message, setMessage] = useState(null)
   const [theme, setTheme] = useState(() => readStorage('aggregator.theme', 'dark'))
+  useEffect(() => {
+    document.title = savedConfig?.logoText ?? DEFAULT_UI_CONFIG.logoText
+    if (!locked) return
+    const controller = new AbortController()
+    fetch(`${AGGREGATOR_PATH}/config`, { signal: controller.signal, cache: 'no-store' })
+      .then(response => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        return response.json()
+      })
+      .then(settings => {
+        if (!controller.signal.aborted) document.title = settings.logoText ?? DEFAULT_UI_CONFIG.logoText
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [savedConfig?.logoText, locked])
+  useEffect(() => {
+    if (!message || message.error) return
+    const timer = setTimeout(() => setMessage(null), 5000)
+    return () => clearTimeout(timer)
+  }, [message])
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
     writeStorage('aggregator.theme', theme)
@@ -105,6 +190,17 @@ function AdminPage() {
       ...previous,
       spes: previous.spes.map((service, position) => position === index ? { ...service, [field]: value } : service),
     }))
+  }
+  const moveService = (index, direction) => {
+    setMessage(null)
+    setConfig(previous => {
+      const target = index + direction
+      if (target < 0 || target >= previous.spes.length) return previous
+      const spes = [...previous.spes]
+      const [service] = spes.splice(index, 1)
+      spes.splice(target, 0, service)
+      return { ...previous, spes }
+    })
   }
   const updateStyle = (name, field, value, themeName) => {
     setMessage(null)
@@ -183,7 +279,7 @@ function AdminPage() {
   return (
     <div className="admin-page">
       <header className="admin-header">
-        <a className="admin-brand" href="/"><Terminal size={22} /><span>Swagger Aggregator</span></a>
+        <a className="admin-brand" href="/" title={config.logoText ?? DEFAULT_UI_CONFIG.logoText}><Terminal size={22} /><span>{config.logoText ?? DEFAULT_UI_CONFIG.logoText}</span></a>
         <div className="admin-header-actions">
           {requiresAuth && !locked && <button className="icon-button" title="退出登录" aria-label="退出登录" onClick={() => {
             setLocked(true); setAuthorization(''); setAccount(''); setPassword(''); setSavedConfig(null); setConfig({ mode: 'proxy', spes: [] }); setJson(''); setMessage(null)
@@ -200,32 +296,43 @@ function AdminPage() {
           <div className="admin-auth"><label htmlFor="admin-password">管理口令</label><input id="admin-password" type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} required disabled={loading} /></div>
           <button type="submit" className="admin-button primary" disabled={loading}><LogIn size={15} />{loading ? '登录中…' : '登录'}</button>
         </form>
-      ) : <form className="admin-main" onSubmit={save}>
-        <div className="admin-title-row">
-          <div><span className="admin-eyebrow">WORKSPACE</span><h1>配置管理</h1></div>
+      ) : <div className="admin-layout">
+        <AdminSectionNav contentRef={contentRef} toolbarRef={toolbarRef} enabled={!locked} />
+        <form className="admin-main admin-config" ref={contentRef} onSubmit={save}>
+        <div className="admin-title-row" ref={toolbarRef}>
+          <h1>配置管理</h1>
           <div className="admin-actions">
             {dirty && <span className="unsaved-indicator">未保存</span>}
             <button type="button" className="admin-button" onClick={() => { setLoading(true); setMessage(null); loadConfig(authorization) }} disabled={loading || saving}><RefreshCw size={15} className={loading ? 'spin' : ''} />重新加载</button>
             <button type="submit" className="admin-button primary" disabled={loading || saving || !savedConfig}><Save size={15} />{saving ? '保存中…' : '保存配置'}</button>
           </div>
         </div>
-        {message && <div className={`admin-message ${message.error ? 'error' : 'success'}`} role={message.error ? 'alert' : 'status'}>{message.error ? <AlertCircle size={17} /> : <CheckCircle2 size={17} />}{message.text}</div>}
+        {message && <div className={`admin-message ${message.error ? 'error' : 'success'}`} role={message.error ? 'alert' : 'status'}>
+          {message.error ? <AlertCircle size={17} /> : <CheckCircle2 size={17} />}
+          <span>{message.text}</span>
+          <button type="button" className="icon-button admin-message-close" aria-label="关闭提示" title="关闭提示" onClick={() => setMessage(null)}><X size={15} /></button>
+        </div>}
         <fieldset className="admin-fields" disabled={loading || saving}>
-          <section className="admin-mode-section">
-            <h2>连接模式</h2>
-            <div className="admin-mode-options" role="radiogroup" aria-label="连接模式">
-              {['proxy', 'direct'].map(mode => <label key={mode} className={config.mode === mode ? 'selected' : ''}><input type="radio" name="mode" value={mode} checked={config.mode === mode} disabled={view === 'json'} onChange={() => { setConfig(previous => ({ ...previous, mode })); setMessage(null) }} /><span>{mode === 'proxy' ? '代理模式' : '直连模式'}</span><code>{mode}</code></label>)}
+          <section className="admin-mode-section" id="admin-connection" aria-labelledby="admin-connection-title">
+            <h2 id="admin-connection-title">连接模式</h2>
+            <div className="admin-connection-options">
+              <div className="admin-mode-options" role="radiogroup" aria-label="连接模式">
+                {['proxy', 'direct'].map(mode => <label key={mode} className={config.mode === mode ? 'selected' : ''}><input type="radio" name="mode" value={mode} checked={config.mode === mode} disabled={view === 'json'} onChange={() => { setConfig(previous => ({ ...previous, mode })); setMessage(null) }} /><span>{mode === 'proxy' ? '代理模式' : '直连模式'}</span><code>{mode}</code></label>)}
+              </div>
+              <label className="admin-width-option"><span>代理超时（毫秒）</span><input aria-label="代理超时（毫秒）" type="number" min="1" max={MAX_PROXY_TIMEOUT_MS} step="1" required disabled={view === 'json'} value={config.proxyTimeoutMs ?? DEFAULT_PROXY_TIMEOUT_MS} onChange={event => {
+                setConfig(previous => ({ ...previous, proxyTimeoutMs: Number(event.target.value) })); setMessage(null)
+              }} /></label>
             </div>
-            <label className="admin-width-option"><span>代理超时（毫秒）</span><input aria-label="代理超时（毫秒）" type="number" min="1" max={MAX_PROXY_TIMEOUT_MS} step="1" required disabled={view === 'json'} value={config.proxyTimeoutMs ?? DEFAULT_PROXY_TIMEOUT_MS} onChange={event => {
-              setConfig(previous => ({ ...previous, proxyTimeoutMs: Number(event.target.value) })); setMessage(null)
-            }} /></label>
           </section>
-          <section className="admin-appearance-section">
-            <h2>界面设置</h2>
+          <section className="admin-appearance-section" id="admin-appearance" aria-labelledby="admin-appearance-title">
+            <h2 id="admin-appearance-title">界面设置</h2>
             <div className="admin-appearance-options">
               <label className="admin-logo-option"><input type="checkbox" checked={config.isShowLogo ?? false} disabled={view === 'json'} onChange={event => {
                 setConfig(previous => ({ ...previous, isShowLogo: event.target.checked })); setMessage(null)
               }} />显示 Logo</label>
+              <label className="admin-logo-text-option"><span>Logo 文字</span><input aria-label="Logo 文字" type="text" required maxLength={100} disabled={view === 'json'} value={config.logoText ?? DEFAULT_UI_CONFIG.logoText} onChange={event => {
+                setConfig(previous => ({ ...previous, logoText: event.target.value })); setMessage(null)
+              }} /></label>
               <label className="admin-logo-option"><input type="checkbox" checked={config.enableTryPanel ?? false} disabled={view === 'json'} onChange={event => {
                 setConfig(previous => ({ ...previous, enableTryPanel: event.target.checked })); setMessage(null)
               }} />启用测试面板</label>
@@ -234,8 +341,8 @@ function AdminPage() {
               }} /></label>
             </div>
           </section>
-          <section className="admin-logs-section">
-            <h2>日志设置</h2>
+          <section className="admin-logs-section" id="admin-logs" aria-labelledby="admin-logs-title">
+            <h2 id="admin-logs-title">日志设置</h2>
             <div className="admin-logs-options">
               <label><span>输出目录（相对配置文件）</span><input aria-label="日志输出目录" disabled={view === 'json'} value={config.logDirectory ?? './logs'} onChange={event => {
                 setConfig(previous => ({ ...previous, logDirectory: event.target.value })); setMessage(null)
@@ -245,15 +352,17 @@ function AdminPage() {
               }} /></label>
             </div>
           </section>
-          <section className="admin-styles-section">
-            <h2>文档样式</h2>
-            <div className="admin-style-grid">
+          <section className="admin-styles-section" id="admin-styles" aria-labelledby="admin-styles-title">
+            <div className="admin-styles-header">
+              <h2 id="admin-styles-title">文档样式</h2>
               <div className="admin-style-heading"><span>元素</span><span>深色主题</span><span>浅色主题</span><span>字号</span><span>默认值</span></div>
+            </div>
+            <div className="admin-style-grid">
               {Object.entries(DEFAULT_STYLE_CONFIG).map(([name, defaults]) => {
                 const style = config.styles?.[name] ?? defaults
                 return (
                   <div className="admin-style-row" key={name}>
-                    <div className="admin-style-name"><span>{STYLE_LABELS[name]}</span><code>{name}</code><small>{style.description}</small></div>
+                    <div className="admin-style-name"><div><span>{STYLE_LABELS[name]}</span><code>{name}</code></div><small>{style.description}</small></div>
                     {['dark', 'light'].map(themeName => {
                       const color = style.color[themeName]
                       const label = `${STYLE_LABELS[name]} ${themeName === 'dark' ? '深色' : '浅色'}主题颜色`
@@ -270,7 +379,15 @@ function AdminPage() {
                       <input type="text" aria-label={`${STYLE_LABELS[name]}字号`} value={style['font-size']} disabled={view === 'json'} onChange={event => updateStyle(name, 'font-size', event.target.value)} />
                     </label>
                     <div className="admin-style-default">
-                      <span>{defaults.color.dark} / {defaults.color.light} / {defaults['font-size']}</span>
+                      <span className="admin-style-default-values">
+                        {['dark', 'light'].map(themeName => (
+                          <span className="admin-style-default-color" key={themeName} title={`${themeName === 'dark' ? '深色' : '浅色'}主题默认颜色`}>
+                            <span className="admin-style-swatch" style={{ backgroundColor: defaults.color[themeName] }} aria-hidden="true" />
+                            {defaults.color[themeName]}
+                          </span>
+                        ))}
+                        <span>{defaults['font-size']}</span>
+                      </span>
                       <button type="button" className="admin-button" disabled={view === 'json'} onClick={() => restoreStyle(name)}>还原</button>
                     </div>
                   </div>
@@ -278,9 +395,9 @@ function AdminPage() {
               })}
             </div>
           </section>
-          <section className="admin-services-section">
+          <section className="admin-services-section" id="admin-services" aria-labelledby="admin-services-title">
             <div className="admin-section-toolbar">
-              <h2>服务配置 <span>{config.spes.length}</span></h2>
+              <h2 id="admin-services-title">服务配置 <span>{config.spes.length}</span></h2>
               <div className="admin-services-actions">
                 <div className="admin-view-switch" role="tablist" aria-label="配置编辑方式">
                   <button type="button" role="tab" aria-selected={view === 'list'} onClick={() => changeView('list')}><List size={15} />列表</button>
@@ -303,7 +420,11 @@ function AdminPage() {
                     <label><span className="mobile-field-label">显示名称</span><input aria-label={`显示名称 ${index + 1}`} value={service.name} onChange={event => updateService(index, 'name', event.target.value)} /></label>
                     <label><span className="mobile-field-label">接口请求地址</span><input aria-label={`接口请求地址 ${index + 1}`} type="url" value={service.apiBaseUrl} onChange={event => updateService(index, 'apiBaseUrl', event.target.value)} placeholder="https://api.example.com/gateway" required /></label>
                     <label><span className="mobile-field-label">Swagger JSON 地址</span><input aria-label={`Swagger JSON 地址 ${index + 1}`} type="url" value={service.swaggerJsonUrl} onChange={event => updateService(index, 'swaggerJsonUrl', event.target.value)} placeholder="https://docs.example.com/swagger/v1/swagger.json" required /></label>
-                    <button className="icon-button danger" type="button" title="删除服务" aria-label={`删除服务 ${index + 1}`} onClick={() => { setConfig(previous => ({ ...previous, spes: previous.spes.filter((_, position) => position !== index) })); setMessage(null) }}><Trash2 size={16} /></button>
+                    <div className="admin-service-row-actions">
+                      <button className="icon-button" type="button" title="上移" aria-label={`上移服务 ${index + 1}`} disabled={index === 0} onClick={() => moveService(index, -1)}><ArrowUp size={15} /></button>
+                      <button className="icon-button" type="button" title="下移" aria-label={`下移服务 ${index + 1}`} disabled={index === config.spes.length - 1} onClick={() => moveService(index, 1)}><ArrowDown size={15} /></button>
+                      <button className="icon-button danger" type="button" title="删除服务" aria-label={`删除服务 ${index + 1}`} onClick={() => { setConfig(previous => ({ ...previous, spes: previous.spes.filter((_, position) => position !== index) })); setMessage(null) }}><Trash2 size={16} /></button>
+                    </div>
                   </div>
                 ))}
                 {!config.spes.length && <div className="admin-empty">{loading ? '加载配置…' : '暂无服务'}</div>}
@@ -311,7 +432,8 @@ function AdminPage() {
             )}
           </section>
         </fieldset>
-      </form>}
+        </form>
+      </div>}
     </div>
   )
 }

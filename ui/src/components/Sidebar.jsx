@@ -4,7 +4,7 @@ import { configuredTextStyle } from '../utils/configuredStyle'
 import { copyText } from '../utils/clipboard'
 import './Sidebar.scss'
 
-function Sidebar({ endpoints, selectedEndpoint, onSelectEndpoint, apiInfo, width, isShowLogo, specs, selectedSpec, onSelectSpec, loading, configLoading, hasApiData, error, onRetry, tags = [], styles, theme }) {
+function Sidebar({ endpoints, selectedEndpoint, onSelectEndpoint, apiInfo, width, isShowLogo, logoText, specs, selectedSpec, onSelectSpec, loading, configLoading, hasApiData, error, onRetry, tags = [], styles, theme }) {
   const [searchTerm, setSearchTerm] = useState('')
   const [collapsedGroups, setCollapsedGroups] = useState(() => new Set())
   const [serviceMenuOpen, setServiceMenuOpen] = useState(false)
@@ -61,7 +61,7 @@ function Sidebar({ endpoints, selectedEndpoint, onSelectEndpoint, apiInfo, width
     <aside className="sidebar" style={{ width }} aria-label="服务与接口导航">
       <div className="sidebar-header">
         {isShowLogo && <div className="logo-row">
-          <div className="logo-left"><Terminal className="logo-icon" /><span className="logo-text">Swagger Aggregator</span></div>
+          <div className="logo-left"><Terminal className="logo-icon" /><span className="logo-text" title={logoText}>{logoText}</span></div>
           <span className="service-count">{specs.length}</span>
         </div>}
         <div className="service-select-section">

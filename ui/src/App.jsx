@@ -103,6 +103,9 @@ function App() {
   }, [spec, mode, authToken, documentKey])
 
   useEffect(() => {
+    document.title = config?.logoText ?? DEFAULT_UI_CONFIG.logoText
+  }, [config?.logoText])
+  useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
     writeStorage('aggregator.theme', theme)
   }, [theme])
@@ -142,7 +145,7 @@ function App() {
           setSelectedEndpoints(previous => ({ ...previous, [scope]: value }))
           setSidebarOpen(false)
         }}
-        apiInfo={apiData?.info} width={effectiveSidebarWidth} isShowLogo={config?.isShowLogo ?? false} specs={config?.spes || []} selectedSpec={spec}
+        apiInfo={apiData?.info} width={effectiveSidebarWidth} isShowLogo={config?.isShowLogo ?? false} logoText={config?.logoText ?? DEFAULT_UI_CONFIG.logoText} specs={config?.spes || []} selectedSpec={spec}
         onSelectSpec={id => { setSelectedId(id); setIsExportOpen(false) }}
         loading={loading} configLoading={configState.loading} hasApiData={!!apiData} error={error} onRetry={retry} />
       <div className="resize-handle" onMouseDown={event => {
@@ -154,7 +157,7 @@ function App() {
           <button className="icon-button mobile-navigation" title="服务与接口" aria-label="服务与接口" onClick={() => setSidebarOpen(true)}><PanelLeft size={18} /></button>
           <div className="workspace-service">
             <div className="workspace-service-information">
-              <span className="workspace-service-name" title={spec?.name}>{spec?.name || 'Swagger Aggregator'}</span>
+              <span className="workspace-service-name" title={spec?.name}>{spec?.name || config?.logoText || DEFAULT_UI_CONFIG.logoText}</span>
               <div className="workspace-service-addresses">
                 {spec?.apiBaseUrl && <span className="workspace-service-address" title={`接口请求地址：${spec.apiBaseUrl}`} aria-label="接口请求地址">
                   <Server size={12} aria-hidden="true" /><span className="request-server">{spec.apiBaseUrl}</span>
