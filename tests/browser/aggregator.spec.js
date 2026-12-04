@@ -125,6 +125,47 @@ test('switches Swagger 2/3 sources and isolates parameters, headers and tokens',
   expect(errors).toEqual([])
 })
 
+test('proxy API requests reuse ETags and cached bodies while isolating tokens and URLs', async ({ page, request }) => {
+  const observations = async () => (await (await request.get(`${baseline.spes[0].apiBaseUrl}/__cache-requests`)).json())
+  const initial = (await observations()).length
+  const send = async count => {
+    await page.getByRole('button', { name: 'send request', exact: true }).click()
+    await expect(page.locator('.response-display')).toContainText('cached API response')
+    await expect.poll(async () => (await observations()).length).toBe(initial + count)
+    await expect(page.locator('.response-display .status-badge')).toContainText('200')
+  }
+  await page.goto('/')
+  await page.getByRole('textbox', { name: 'path id', exact: true }).fill('cached-etag')
+  await send(1)
+  await send(2)
+  let requests = (await observations()).slice(initial)
+  expect(requests.map(item => item.status)).toEqual([200, 304])
+  expect(requests[1].ifNoneMatch).toBe(requests[0].etag)
+  await page.getByRole('button', { name: '服务设置', exact: true }).click()
+  await page.getByLabel('Bearer Token').fill('cache-user-b')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await send(3)
+  await expect(page.locator('.response-display')).toContainText('cache-user-b')
+  await send(4)
+  requests = (await observations()).slice(initial)
+  expect(requests.map(item => item.status)).toEqual([200, 304, 200, 304])
+  expect(requests[2].authorization).toBe('Bearer cache-user-b')
+  expect(requests[3].ifNoneMatch).toBe(requests[2].etag)
+  expect(requests[2].etag).not.toBe(requests[0].etag)
+  await page.getByRole('textbox', { name: 'query q', exact: true }).fill('different')
+  await send(5)
+  requests = (await observations()).slice(initial)
+  expect(requests[4].status).toBe(200)
+  expect(requests[4].ifNoneMatch).toBe('')
+  await page.reload()
+  await send(6)
+  requests = (await observations()).slice(initial)
+  expect(requests[5].status).toBe(304)
+  expect(requests[5].ifNoneMatch).toBe(requests[4].etag)
+  await expect(page.locator('.response-display')).toContainText('cache-user-b')
+  await expect(page.locator('.response-display')).toContainText('different')
+})
+
 test('refreshes documents without polling configuration and reloads configuration on demand', async ({ page }) => {
   let configRequests = 0
   let documentRequests = 0

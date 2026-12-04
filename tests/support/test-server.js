@@ -8,6 +8,7 @@ import { ConfigStore } from '../../server/config-store.js'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const temporary = await mkdtemp(path.join(os.tmpdir(), 'swagger-browser-'))
+const cacheRequests = []
 const mocks = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Headers', 'Authorization,Content-Type,X-Tenant')
@@ -15,6 +16,23 @@ const mocks = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return }
   res.setHeader('Content-Type', 'application/json')
   const origin = `http://127.0.0.1:${mocks.address().port}`
+  if (req.url === '/__cache-requests') {
+    res.setHeader('Cache-Control', 'no-store')
+    res.end(JSON.stringify(cacheRequests))
+    return
+  }
+  if (new URL(req.url, origin).pathname === '/items/cached-etag') {
+    const authorization = req.headers.authorization || ''
+    const etag = `"items-${Buffer.from(`${req.url}\n${authorization}`).toString('base64url')}"`
+    const status = req.headers['if-none-match'] === etag ? 304 : 200
+    cacheRequests.push({ url: req.url, authorization, ifNoneMatch: req.headers['if-none-match'] || '', etag, status })
+    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate')
+    res.setHeader('ETag', etag)
+    res.setHeader('Vary', 'Accept-Encoding')
+    res.writeHead(status)
+    res.end(status === 304 ? undefined : JSON.stringify({ source: 'cached API response', url: req.url, authorization }))
+    return
+  }
   if (req.url.includes('swagger.json')) {
     if (req.url.startsWith('/broken/')) { res.writeHead(503); res.end('{"error":"Unavailable"}'); return }
     if (req.url.startsWith('/slow/')) await new Promise(resolve => setTimeout(resolve, 700))
