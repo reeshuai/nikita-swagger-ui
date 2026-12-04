@@ -65,10 +65,129 @@ test('recursive references produce finite JSONC and declared TypeScript interfac
   assert.match(json, /"children": \[\n\s+null/)
   assert.ok(json.length < 1000)
   const ts = schemaToTypeScript(input, 'Response200', resolveRef)
-  assert.match(ts, /export type Response200 = Node;/)
+  assert.doesNotMatch(ts, /Response200/)
   assert.match(ts, /export interface Node/)
   assert.match(ts, /children\?: Array<Node>;/)
   assert.doesNotThrow(() => stripTypeScriptTypes(ts))
+})
+
+test('uses short component names for roots, nested objects, arrays and dictionaries without expanding repeated refs', () => {
+  const ref = name => `#/components/schemas/${name}`
+  const user = 'Company.Application.Models.User'
+  const address = 'Company.Application.Models.Address'
+  const schemas = {
+    [user]: { type: 'object', required: ['address'], properties: {
+      address: { $ref: ref(address), description: 'Shipping address' },
+      billing: { $ref: ref(address) },
+      history: { type: 'array', items: { $ref: ref(address) } },
+      regions: { type: 'object', additionalProperties: { $ref: ref(address) } },
+    } },
+    [address]: { type: 'object', properties: { city: { type: 'string', description: 'City name' } } },
+  }
+  const resolve = reference => schemas[reference.slice('#/components/schemas/'.length)]
+  const ts = schemaToTypeScript({ $ref: ref(user) }, 'Response200', resolve)
+  assert.match(ts, /^export interface User/)
+  assert.match(ts, /\/\/ Shipping address\n\s+address: Address;/)
+  assert.match(ts, /billing\?: Address;/)
+  assert.match(ts, /history\?: Array<Address>;/)
+  assert.match(ts, /\[key: string\]: Address;/)
+  assert.match(ts, /\/\/ City name\n\s+city\?: string;/)
+  assert.equal(ts.match(/export interface Address/g)?.length, 1)
+  assert.doesNotMatch(ts, /Company|Response200/)
+  assert.doesNotThrow(() => stripTypeScriptTypes(ts))
+  const array = schemaToTypeScript({ type: 'array', items: { $ref: ref(user) } }, 'Response200', resolve)
+  assert.match(array, /^export type Response200 = Array<User>;/)
+  assert.equal(array.match(/export interface Address/g)?.length, 1)
+})
+
+test('shortens .NET generic names, assembly metadata and encoded references', () => {
+  const user = 'Company.Models.User'
+  const page = `Company.Common.PageResult\`1[[${user}, Company.Models, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]`
+  const result = `Company.Common.Result\`1[[${page}, Company.Common, Version=1.0.0.0]]`
+  const schemas = {
+    [result]: { type: 'object', properties: { data: { $ref: `#/components/schemas/${page}` } } },
+    [page]: { type: 'object', properties: { items: { type: 'array', items: { $ref: `#/components/schemas/${user}` } } } },
+    [user]: { type: 'object', properties: { name: { type: 'string' } } },
+  }
+  const resolve = reference => schemas[decodeURIComponent(reference.slice('#/components/schemas/'.length))]
+  const ts = schemaToTypeScript({ $ref: `#/components/schemas/${encodeURIComponent(result)}` }, 'Response200', resolve)
+  assert.match(ts, /^export interface ResultPageResultUser/)
+  assert.match(ts, /data\?: PageResultUser;/)
+  assert.match(ts, /export interface PageResultUser/)
+  assert.match(ts, /items\?: Array<User>;/)
+  assert.match(ts, /export interface User/)
+  assert.doesNotMatch(ts, /Company|Version|Culture|PublicKeyToken|Response200/)
+  assert.doesNotThrow(() => stripTypeScriptTypes(ts))
+})
+
+test('disambiguates identical short names and preserves recursive and nullable references', () => {
+  const first = '#/components/schemas/One.User'
+  const second = '#/components/schemas/Two.User'
+  const schemas = {
+    [first]: { type: 'object', properties: { other: { $ref: second, nullable: true }, self: { $ref: first } } },
+    [second]: { type: 'object', properties: { id: { type: 'integer' }, owner: { $ref: first } } },
+  }
+  const ts = schemaToTypeScript({ $ref: first }, 'Response200', ref => schemas[ref])
+  assert.match(ts, /^export interface User/)
+  assert.match(ts, /other\?: User2 \| null;/)
+  assert.match(ts, /self\?: User;/)
+  assert.match(ts, /export interface User2/)
+  assert.match(ts, /owner\?: User;/)
+  assert.equal(ts.match(/export interface User \{/g)?.length, 1)
+  assert.ok(ts.length < 300)
+  assert.doesNotThrow(() => stripTypeScriptTypes(ts))
+})
+
+test('accepts Java, Go, Rust, Python and Node schema naming conventions', () => {
+  const names = [
+    ['com.example.UserDto', 'UserDto'],
+    ['com.example.Result<com.example.UserDto>', 'ResultUserDto'],
+    ['com.example.Map\u00abstring,com.example.UserDto\u00bb', 'MapstringUserDto'],
+    ['models.User', 'User'],
+    ['response.Response-models.User', 'ResponseUser'],
+    ['models.Response[models.User]', 'ResponseUser'],
+    ['api::models::User', 'User'],
+    ['PaginatedResponse_User', 'PaginatedResponse_User'],
+    ['Page_User_', 'Page_User_'],
+    ['app.models.User', 'User'],
+    ['CreateUserInput', 'CreateUserInput'],
+  ]
+  for (const [source, expected] of names) {
+    const reference = `#/components/schemas/${encodeURIComponent(source)}`
+    const ts = schemaToTypeScript({ $ref: reference }, 'Response200', ref => ref === reference ? {
+      type: 'object', properties: { id: { type: 'integer', description: 'Identifier' } },
+    } : null)
+    assert.ok(ts.startsWith(`export interface ${expected} {`), ts)
+    assert.match(ts, /\/\/ Identifier\n\s+id\?: number;/)
+    assert.doesNotThrow(() => stripTypeScriptTypes(ts))
+  }
+})
+
+test('falls back to native any for unresolved references, unusable names and unsupported schemas', () => {
+  const broken = '#/components/schemas/Unknown'
+  for (const resolve of [undefined, () => null, () => { throw new URIError('Bad reference') }]) {
+    assert.equal(schemaToTypeScript({ $ref: broken }, 'Response200', resolve), 'export type Response200 = any;')
+  }
+  for (const source of ['???', '\u4e2d\u6587', 'Models.Result<', 'Models.Result[[User]', '']) {
+    const ts = schemaToTypeScript({ $ref: `#/components/schemas/${source}` }, 'Response200', () => ({
+      type: 'object', properties: { id: { type: 'integer' } },
+    }))
+    assert.equal(ts, 'export type Response200 = any;')
+  }
+  const ts = schemaToTypeScript({
+    type: 'object', properties: {
+      missing: { $ref: broken },
+      badName: { $ref: '#/components/schemas/???' },
+      open: {},
+      untyped: true,
+      unsupported: { type: 'custom' },
+    },
+  }, 'Result', ref => ref.endsWith('???') ? { type: 'object' } : null)
+  for (const name of ['missing', 'badName', 'open', 'untyped', 'unsupported']) assert.ok(ts.includes(`${name}?: any;`), ts)
+  assert.doesNotMatch(ts, /unknown|\bAny\b/)
+  assert.doesNotThrow(() => stripTypeScriptTypes(ts))
+  const cycle = schemaToTypeScript({ $ref: '#/components/schemas/Loop' }, 'Response200', () => ({ $ref: '#/components/schemas/Loop' }))
+  assert.equal(cycle, 'export type Response200 = any;')
 })
 
 test('exports nullable roots, unions, dictionaries, multipart binary fields and unresolved refs', () => {

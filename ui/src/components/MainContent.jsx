@@ -57,7 +57,7 @@ function MainContent({ operation, apiData, spec, mode, styles, storageScope, the
   [isMultipartRequest, op, contentType, resolveSchema])
   const responses = useMemo(() => Object.entries(op?.responses || {}).map(([statusCode, response]) => {
     const media = response.content?.['application/json'] || Object.values(response.content || {})[0]
-    return { statusCode, description: response.description, schema: resolveSchema(media?.schema) }
+    return { statusCode, description: response.description, schema: resolveSchema(media?.schema), exportSchema: media?.schema }
   }), [op, resolveSchema])
   const requestBodyExample = useMemo(() => requestBodySchema
     ? JSON.stringify(getSchemaExample(requestBodySchema) ?? {}, null, 2) : '',

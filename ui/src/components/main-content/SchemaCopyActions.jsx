@@ -3,7 +3,7 @@ import { Check, FileJson, FileType2 } from 'lucide-react'
 import { schemaToJson, schemaToTypeScript } from '../../utils/schemaExport'
 import { copyText } from '../../utils/clipboard'
 
-function SchemaCopyActions({ schema, name, resolveRef }) {
+function SchemaCopyActions({ schema, tsSchema = schema, name, resolveRef }) {
   const [status, setStatus] = useState(null)
   useEffect(() => {
     if (!status) return
@@ -12,7 +12,7 @@ function SchemaCopyActions({ schema, name, resolveRef }) {
   }, [status])
   const copy = async kind => {
     try {
-      const text = kind === 'json' ? schemaToJson(schema, resolveRef) : schemaToTypeScript(schema, name, resolveRef)
+      const text = kind === 'json' ? schemaToJson(schema, resolveRef) : schemaToTypeScript(tsSchema, name, resolveRef)
       await copyText(text)
       setStatus({ kind, success: true })
     } catch {

@@ -492,7 +492,7 @@ async function checkSchemaCopies({ page, context, request: api }, mode, clipboar
   await copyJson(response).click()
   await expect.poll(readClipboard).toContain('// string - Resource identifier')
   await copyTs(response).click()
-  await expect.poll(readClipboard).toContain('export interface Response200')
+  await expect.poll(readClipboard).toContain('export interface Item')
   expect(await readClipboard()).toContain('// Resource identifier')
   await copyTs(headers.filter({ hasText: 'parameters' })).click()
   await expect.poll(readClipboard).toContain('export interface RequestParameters')
@@ -523,6 +523,59 @@ for (const mode of ['proxy', 'direct']) {
     })
   }
 }
+
+test('TS copy keeps short component names for requests, nested models, responses and parameters', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const ref = name => ({ $ref: `#/components/schemas/${name}` })
+  await page.route(url => url.pathname.endsWith('/specs/visa-api/document'), async route => {
+    const upstream = await route.fetch()
+    const document = await upstream.json()
+    const address = 'Company.Models.Address'
+    const shipment = 'Company.Models.Shipment'
+    const result = `Company.Result\`1[[${shipment}, Company.Models, Version=1.0.0.0, Culture=neutral]]`
+    Object.assign(document.components.schemas, {
+      [address]: { type: 'object', properties: { city: { type: 'string', description: 'City name' } } },
+      [shipment]: { type: 'object', properties: {
+        address: { ...ref(address), description: 'Destination' },
+        previous: { type: 'array', items: ref(address) },
+        opaque: ref('???'),
+        unresolved: ref('Missing'),
+      } },
+      [result]: { type: 'object', properties: { data: ref(shipment) } },
+      '???': { type: 'object', properties: { value: { type: 'string' } } },
+    })
+    const operation = document.paths['/items/{id}'].get
+    operation.requestBody = { description: 'Shipment input', content: { 'application/json': { schema: ref(shipment) } } }
+    operation.parameters.push({ in: 'query', name: 'address', schema: ref(address) })
+    operation.responses[200].content['application/json'].schema = ref(result)
+    await route.fulfill({ response: upstream, json: document })
+  })
+  await page.goto('/')
+  const headers = page.locator('.doc-panel .params-header')
+  const copyTs = header => header.getByRole('button', { name: '复制 TS 接口（含描述注释）', exact: true })
+  await copyTs(headers.filter({ hasText: 'request body' })).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('export interface Shipment')
+  let ts = await page.evaluate(() => navigator.clipboard.readText())
+  expect(ts).toContain('// Shipment input')
+  expect(ts).toMatch(/\/\/ Destination\r?\n  address\?: Address;/)
+  expect(ts).toContain('previous?: Array<Address>;')
+  expect(ts).toContain('opaque?: any;')
+  expect(ts).toContain('unresolved?: any;')
+  expect(ts.match(/export interface Address/g)).toHaveLength(1)
+  expect(ts).toContain('// City name')
+  expect(ts).not.toContain('Company')
+  await copyTs(headers.filter({ hasText: /responses\s*200/ })).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('export interface ResultShipment')
+  ts = await page.evaluate(() => navigator.clipboard.readText())
+  expect(ts).toContain('data?: Shipment;')
+  expect(ts.match(/export interface Address/g)).toHaveLength(1)
+  expect(ts).not.toMatch(/Company|Version|Culture|Response200/)
+  await copyTs(headers.filter({ hasText: 'parameters' })).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('export interface RequestParameters')
+  ts = await page.evaluate(() => navigator.clipboard.readText())
+  expect(ts).toContain('address?: Address;')
+  expect(ts).toContain('export interface Address')
+})
 
 test('schema copy reports failure and restores focus when both clipboard methods fail', async ({ page }) => {
   await page.goto('/')
