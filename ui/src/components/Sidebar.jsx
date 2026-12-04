@@ -127,7 +127,7 @@ function Sidebar({ endpoints, selectedEndpoint, onSelectEndpoint, apiInfo, width
                       {copiedPath === endpoint.path ? <Check size={13} /> : <Copy size={13} />}
                     </button>
                     <button type="button" className="nav-item-select" onClick={() => onSelectEndpoint(key)} title={`${key}${endpoint.operation.summary ? ` · ${endpoint.operation.summary}` : ''}`} aria-current={selectedEndpoint === key ? 'page' : undefined}>
-                      <span className="nav-item-left"><span className={`method ${endpoint.method.toLowerCase()}`}>{endpoint.method}</span><span className="path" style={configuredTextStyle(styles, 'path', theme)}>{endpoint.path}</span></span>
+                      <span className="nav-item-left"><span className={`method ${endpoint.method.toLowerCase()}`} style={{ fontSize: styles?.path?.['font-size'] }}>{endpoint.method}</span><span className="path" style={configuredTextStyle(styles, 'path', theme)}>{endpoint.path}</span></span>
                       {endpoint.operation.summary && <span className="nav-summary" style={configuredTextStyle(styles, 'nav-summary', theme)}>{endpoint.operation.summary}</span>}
                     </button>
                   </div>

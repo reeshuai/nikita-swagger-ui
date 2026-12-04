@@ -411,7 +411,7 @@
 }
 
 .nav-item .method {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   flex-shrink: 0;
 
@@ -500,7 +500,7 @@
   width: 100%; border: 1px solid transparent; text-align: left; flex-shrink: 0;
   &.active { border-color: var(--border-secondary); background: var(--surface-bg); box-shadow: inset 2px 0 var(--accent-green); }
 }
-.aggregator-app .nav-item .method { width: 40px; font-size: 10px; }
+.aggregator-app .nav-item .method { min-width: 40px; }
 .aggregator-app .nav-item .method.patch { color: var(--accent-warning); }
 .aggregator-app .nav-item .method.options, .aggregator-app .nav-item .method.head { color: var(--accent-info); }
 .aggregator-app .nav-summary { max-width: 36%; flex-shrink: 0; padding-left: 8px; }
