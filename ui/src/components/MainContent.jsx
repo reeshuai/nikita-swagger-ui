@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react'
-import { Sun, Moon, Settings, Download, AlertCircle, RefreshCw, SlidersHorizontal } from 'lucide-react'
+import { AlertCircle, RefreshCw, Settings } from 'lucide-react'
 import { useSchemaResolver, useApiRequest, useEndpointParams } from '../hooks'
 import { requestContentType } from '../utils/request'
 import { DocPanel, TryItPanel } from './main-content'
@@ -38,7 +38,7 @@ function validateRequiredParams(values, parameters, body, bodySchema, formSchema
   return errors
 }
 
-function MainContent({ operation, apiData, spec, mode, styles, storageScope, theme, onToggleTheme, authToken, onOpenSettings, onOpenExport, hasApiData, error, onRetry }) {
+function MainContent({ operation, apiData, spec, mode, styles, storageScope, theme, authToken, isTryPanelCollapsed, hasApiData, error, onRetry }) {
   const [collapsedSections, setCollapsedSections] = useState({ parameters: false, requestBody: false })
   const [responseCopySuccess, setResponseCopySuccess] = useState(false)
   const [validationError, setValidationError] = useState(null)
@@ -84,29 +84,26 @@ function MainContent({ operation, apiData, spec, mode, styles, storageScope, the
     setResponseCopySuccess(true)
     setTimeout(() => setResponseCopySuccess(false), 2000)
   }
-  const toolbar = <ToolBar theme={theme} onToggleTheme={onToggleTheme} onOpenSettings={onOpenSettings} onOpenExport={onOpenExport} hasApiData={hasApiData} />
   if (!hasApiData) {
     return (
       <main className="main-content">
-        {toolbar}
         <div className="content-empty-state">
           <AlertCircle className="empty-icon-large" />
           <h2 className="empty-title">暂无接口文档</h2>
           <p className="empty-description">{error || '请选择服务'}</p>
           <div className="empty-state-actions">
             <button className="retry-button-small" onClick={onRetry}><RefreshCw size={15} />重试</button>
-            <a className="retry-button-small" href="/admin"><SlidersHorizontal size={15} />配置管理</a>
+            <a className="retry-button-small" href="/admin"><Settings size={15} />配置管理</a>
           </div>
         </div>
       </main>
     )
   }
   if (!operation) {
-    return <main className="main-content">{toolbar}<div className="content-empty-state"><p className="endpoint-desc">当前文档没有可用接口</p></div></main>
+    return <main className="main-content"><div className="content-empty-state"><p className="endpoint-desc">当前文档没有可用接口</p></div></main>
   }
   return (
     <main className="main-content">
-      {toolbar}
       <div className="content-header">
         <div className="endpoint-header">
           <div className={`method-badge ${method.toLowerCase()}`}>{method}</div>
@@ -118,27 +115,17 @@ function MainContent({ operation, apiData, spec, mode, styles, storageScope, the
           <span className="meta-label">server:</span><span className="meta-value request-server" title={apiBaseUrl}>{apiBaseUrl}</span>
         </div>
       </div>
-      <div className="content-body-split">
+      <div className={`content-body-split${isTryPanelCollapsed ? ' try-panel-collapsed' : ''}`}>
         <DocPanel op={op} styles={styles} theme={theme} groupedParams={groupedParams} requestBodySchema={requestBodySchema} multipartSchema={multipartSchema}
           isMultipartRequest={isMultipartRequest} responses={responses} collapsedSections={collapsedSections}
           onToggleSection={section => setCollapsedSections(previous => ({ ...previous, [section]: !previous[section] }))} />
-        <TryItPanel method={method} path={path} op={op} apiBaseUrl={apiBaseUrl} requestBodySchema={requestBodySchema}
+        <TryItPanel isCollapsed={isTryPanelCollapsed} method={method} path={path} op={op} apiBaseUrl={apiBaseUrl} requestBodySchema={requestBodySchema}
           multipartSchema={multipartSchema} isMultipartRequest={isMultipartRequest} requestBody={requestBody} onRequestBodyChange={setRequestBody}
           groupedParams={groupedParams} paramValues={paramValues} onParamChange={updateParamValue} authToken={authToken} styles={styles} theme={theme}
           loading={loading} responseData={responseData} onSendRequest={handleSendRequest} onCopyResponse={handleCopyResponse}
           responseCopySuccess={responseCopySuccess} validationError={validationError} onClearValidationError={() => setValidationError(null)} />
       </div>
     </main>
-  )
-}
-
-function ToolBar({ theme, onToggleTheme, onOpenSettings, onOpenExport, hasApiData }) {
-  return (
-    <div className="content-toolbar">
-      <button className="toolbar-btn" onClick={onToggleTheme} title="切换主题" aria-label="Toggle theme">{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>
-      {hasApiData && <button className="toolbar-btn" onClick={onOpenExport} title="导出文档" aria-label="Export"><Download size={18} /></button>}
-      <button className="toolbar-btn" onClick={onOpenSettings} title="服务设置" aria-label="Settings"><Settings size={18} /></button>
-    </div>
   )
 }
 

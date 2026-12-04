@@ -7,18 +7,16 @@ import ParamsInput from './ParamsInput'
 import MultipartInput from './MultipartInput'
 import ResponseDisplay from './ResponseDisplay'
 import SendIcon from '../icons/SendIcon'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
 import './TryItPanel.scss'
 
 hljs.registerLanguage('json', json)
-
-const TRY_PANEL_COLLAPSED_KEY = 'aggregator.tryPanelCollapsed'
 
 /**
  * 右侧测试面板
  * 包含代码示例、参数输入和发送请求功能
  */
 function TryItPanel({
+  isCollapsed,
   method,
   path,
   op,
@@ -45,24 +43,9 @@ function TryItPanel({
   const [activeLang, setActiveLang] = useState('curl')
   const [copySuccess, setCopySuccess] = useState(false)
   const [isEditingBody, setIsEditingBody] = useState(false)
-  const [isCollapsed, setIsCollapsed] = useState(() => {
-    try {
-      return window.localStorage.getItem(TRY_PANEL_COLLAPSED_KEY) === 'true'
-    } catch {
-      return false
-    }
-  })
   const textareaRef = useRef(null)
   const highlightRef = useRef(null)
   const highlightPreRef = useRef(null)
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(TRY_PANEL_COLLAPSED_KEY, String(isCollapsed))
-    } catch {
-      // Ignore storage restrictions; the in-memory state still works.
-    }
-  }, [isCollapsed])
 
   // 判断 request body 是否为空
   // 支持对象 {} 和数组 [] 类型的空值判断
@@ -131,20 +114,8 @@ function TryItPanel({
   }
 
   return (
-    <div className={`try-panel${isCollapsed ? ' collapsed' : ''}`}>
-      {isCollapsed && <div className="try-panel-header">
-        <button
-          type="button"
-          className="try-panel-toggle"
-          aria-label={isCollapsed ? '展开测试面板' : '收起测试面板'}
-          aria-expanded={!isCollapsed}
-          title={isCollapsed ? '展开测试面板' : '收起测试面板'}
-          onClick={() => setIsCollapsed(collapsed => !collapsed)}
-        >
-          <ChevronLeft size={16} />
-        </button>
-      </div>}
-      {!isCollapsed && <div className="try-panel-content">
+    <div id="try-panel" className={`try-panel${isCollapsed ? ' collapsed' : ''}`} hidden={isCollapsed}>
+      <div className="try-panel-content">
       {/* Code Example */}
       <CodeExample
         codeExamples={codeExamples}
@@ -152,7 +123,6 @@ function TryItPanel({
         onLangChange={setActiveLang}
         onCopy={handleCopyCode}
         copySuccess={copySuccess}
-        onTogglePanel={() => setIsCollapsed(true)}
       />
 
       {/* Parameters Input */}
@@ -242,7 +212,7 @@ function TryItPanel({
         onCopy={onCopyResponse}
         copySuccess={responseCopySuccess}
       />
-      </div>}
+      </div>
     </div>
   )
 }

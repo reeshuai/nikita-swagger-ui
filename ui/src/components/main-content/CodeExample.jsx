@@ -5,7 +5,6 @@ import javascript from 'highlight.js/lib/languages/javascript'
 import python from 'highlight.js/lib/languages/python'
 import java from 'highlight.js/lib/languages/java'
 import go from 'highlight.js/lib/languages/go'
-import { ChevronRight } from 'lucide-react'
 import './CodeExample.scss'
 
 hljs.registerLanguage('bash', bash)
@@ -15,7 +14,7 @@ hljs.registerLanguage('java', java)
 hljs.registerLanguage('go', go)
 const LANGUAGES = { curl: 'bash', java: 'java', go: 'go', python: 'python', nodejs: 'javascript' }
 
-function CodeExample({ codeExamples, activeLang, onLangChange, onCopy, copySuccess, onTogglePanel }) {
+function CodeExample({ codeExamples, activeLang, onLangChange, onCopy, copySuccess }) {
   const codeRef = useRef(null)
   const currentCode = codeExamples[activeLang] || ''
   useEffect(() => {
@@ -29,14 +28,6 @@ function CodeExample({ codeExamples, activeLang, onLangChange, onCopy, copySucce
     <div className="code-section">
       <div className="lang-tabs">
         {Object.keys(LANGUAGES).map(lang => <button key={lang} className={`lang-tab ${activeLang === lang ? 'active' : ''}`} onClick={() => onLangChange(lang)}>{lang}</button>)}
-        <button
-          type="button"
-          className="try-panel-toggle"
-          aria-label="收起测试面板"
-          aria-expanded="true"
-          title="收起测试面板"
-          onClick={onTogglePanel}
-        ><ChevronRight size={16} /></button>
       </div>
       <div className="code-box">
         <div className="code-header">

@@ -1,45 +1,11 @@
 @use '../../styles/variables' as *;
 @use '../../styles/themes' as *;
 
-.try-panel-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 30px;
-  flex-shrink: 0;
-}
-
-.try-panel-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  color: var(--text-secondary);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  cursor: pointer;
-
-  &:hover, &:focus-visible {
-    color: var(--text-primary);
-    background: var(--surface-bg);
-    border-color: var(--border-secondary);
-    outline: none;
-  }
-}
-
 .try-panel-content {
   display: flex;
   flex-direction: column;
   gap: 16px;
   min-width: 0;
-}
-
-.lang-tabs .try-panel-toggle {
-  flex: 0 0 28px;
-  height: auto;
 }
 
 .send-btn {
