@@ -9,6 +9,10 @@ import { createApp } from '../server/app.js'
 import { ConfigStore } from '../server/config-store.js'
 import { normalizeConfig } from '../shared/config.js'
 
+function adminHeaders(token, account = 'admin12345') {
+  return { Authorization: `Basic ${Buffer.from(`${account}:${token}`, 'utf8').toString('base64')}` }
+}
+
 async function listen(t, server) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(() => new Promise(resolve => {
@@ -35,7 +39,7 @@ async function fixture(t, { mode = 'proxy', adminToken = '', timeoutMs = 2000 } 
   t.after(() => rm(directory, { recursive: true, force: true }))
   const store = new ConfigStore(path.join(directory, 'config.json'))
   await store.initialize()
-  await store.save({ mode, adminToken: '', spes: [{ id: 'one', name: 'One', baseUrl: target, swaggerJsonPath: '/swagger.json?key=1' }] })
+  await store.save({ mode, adminAccount: 'admin12345', adminToken: '', spes: [{ id: 'one', name: 'One', baseUrl: target, swaggerJsonPath: '/swagger.json?key=1' }] })
   const app = createApp({ store, adminToken, timeoutMs })
   const base = await listen(t, http.createServer(app))
   const proxy = url => `${base}/api/aggregator/specs/one/request?url=${encodeURIComponent(url)}`
@@ -104,13 +108,14 @@ test('rejects unknown services, unregistered origins, non-HTTP URLs and proxy ca
   assert.equal((await fetch(proxy(`${target}/`))).status, 409)
 })
 
-test('permits an explicitly registered apiBaseUrl origin', async t => {
+test('uses only baseUrl and rejects a legacy override origin', async t => {
   const { proxy, store } = await fixture(t)
   const other = await listen(t, http.createServer((req, res) => res.end('other service')))
   const config = await store.get()
   config.spes[0].apiBaseUrl = other
   await store.save(config)
-  assert.equal(await (await fetch(proxy(`${other}/api`))).text(), 'other service')
+  assert.equal(Object.hasOwn((await store.get()).spes[0], 'apiBaseUrl'), false)
+  assert.equal((await fetch(proxy(`${other}/api`))).status, 403)
 })
 
 test('returns a bounded timeout for an unresponsive upstream', async t => {
@@ -122,17 +127,17 @@ test('admin saves persist immediately, require configured token and reject stale
   const { base, store } = await fixture(t, { adminToken: 'admin-secret' })
   assert.equal((await fetch(`${base}/api/aggregator/admin/config`)).status, 401)
   const snapshot = await (await fetch(`${base}/api/aggregator/admin/config`, {
-    headers: { Authorization: 'Bearer admin-secret' },
+    headers: adminHeaders('admin-secret'),
   })).json()
   assert.equal(snapshot.requiresAuth, true)
   const url = `${base}/api/aggregator/config`
   const settings = { mode: 'direct', isShowLogo: false, sidebarMaxWidth: '600px', logDirectory: './logs', logRetentionDays: 7, styles: normalizeConfig({ spes: [] }).styles, spes: [] }
   const headers = { 'Content-Type': 'application/json', 'If-Match': snapshot.revision }
   assert.equal((await fetch(url, { method: 'PUT', headers, body: JSON.stringify(settings) })).status, 401)
-  headers.Authorization = 'Bearer admin-secret'
+  Object.assign(headers, adminHeaders('admin-secret'))
   const response = await fetch(url, { method: 'PUT', headers, body: JSON.stringify(settings) })
   assert.equal(response.status, 200)
-  assert.deepEqual(await store.get(), { ...settings, adminToken: '' })
+  assert.deepEqual(await store.get(), { ...settings, adminAccount: 'admin12345', adminToken: '' })
   assert.deepEqual(await (await fetch(url)).json(), settings)
   assert.equal((await fetch(url, { method: 'PUT', headers, body: JSON.stringify(snapshot.config) })).status, 409)
 })
@@ -145,11 +150,15 @@ test('file admin token protects reads and writes, stays private, and updates wit
   const publicUrl = `${base}/api/aggregator/config`
   assert.equal((await fetch(url)).status, 401)
   assert.equal((await fetch(url, { headers: { Authorization: 'Bearer wrong' } })).status, 401)
-  const headers = { Authorization: 'Bearer file-secret' }
+  assert.equal((await fetch(url, { headers: { Authorization: 'Bearer file-secret' } })).status, 401)
+  assert.equal((await fetch(url, { headers: adminHeaders('file-secret', 'wrong-account') })).status, 401)
+  const headers = adminHeaders('file-secret')
   const snapshot = await (await fetch(url, { headers })).json()
   assert.equal(snapshot.requiresAuth, true)
   assert.equal(Object.hasOwn(snapshot.config, 'adminToken'), false)
+  assert.equal(Object.hasOwn(snapshot.config, 'adminAccount'), false)
   assert.equal(Object.hasOwn(await (await fetch(publicUrl)).json(), 'adminToken'), false)
+  assert.equal(Object.hasOwn(await (await fetch(publicUrl)).json(), 'adminAccount'), false)
   const data = { mode: 'direct', spes: [] }
   assert.equal((await fetch(publicUrl, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
@@ -159,11 +168,14 @@ test('file admin token protects reads and writes, stays private, and updates wit
     body: JSON.stringify(data),
   })
   assert.equal(saved.status, 200)
-  assert.equal(Object.hasOwn((await saved.json()).config, 'adminToken'), false)
+  const savedConfig = (await saved.json()).config
+  assert.equal(Object.hasOwn(savedConfig, 'adminToken'), false)
+  assert.equal(Object.hasOwn(savedConfig, 'adminAccount'), false)
   assert.equal((await store.get()).adminToken, 'file-secret')
-  await writeFile(store.file, JSON.stringify({ ...data, adminToken: 'rotated-secret' }))
+  await writeFile(store.file, JSON.stringify({ ...data, adminAccount: '管理员54321', adminToken: '新口令-secret' }))
   assert.equal((await fetch(url, { headers })).status, 401)
-  assert.equal((await fetch(url, { headers: { Authorization: 'Bearer rotated-secret' } })).status, 200)
+  assert.equal((await fetch(url, { headers: adminHeaders('新口令-secret', 'admin12345') })).status, 401)
+  assert.equal((await fetch(url, { headers: adminHeaders('新口令-secret', '管理员54321') })).status, 200)
   await writeFile(store.file, JSON.stringify(data))
   assert.equal((await fetch(url)).status, 200)
 })
@@ -172,8 +184,9 @@ test('environment token takes precedence over the file token', async t => {
   const { base, store } = await fixture(t, { adminToken: 'env-secret' })
   await store.save({ ...await store.get(), adminToken: 'file-secret' })
   const url = `${base}/api/aggregator/admin/config`
-  assert.equal((await fetch(url, { headers: { Authorization: 'Bearer file-secret' } })).status, 401)
-  assert.equal((await fetch(url, { headers: { Authorization: 'Bearer env-secret' } })).status, 200)
+  assert.equal((await fetch(url, { headers: adminHeaders('file-secret') })).status, 401)
+  assert.equal((await fetch(url, { headers: adminHeaders('env-secret', 'wrong-account') })).status, 401)
+  assert.equal((await fetch(url, { headers: adminHeaders('env-secret') })).status, 200)
 })
 
 test('invalid admin JSON and cross-origin writes do not change saved config', async t => {

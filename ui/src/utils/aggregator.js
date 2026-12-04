@@ -28,18 +28,6 @@ export function proxyUrl(spec, mode, target) {
   return mode === 'direct' ? target : `${AGGREGATOR_PATH}/specs/${encodeURIComponent(spec.id)}/request?url=${encodeURIComponent(target)}`
 }
 
-export function getApiBaseUrl(spec, document, operation, path) {
-  if (spec.apiBaseUrl) return spec.apiBaseUrl
-  const server = operation?.servers?.[0] || document.paths?.[path]?.servers?.[0] || document.servers?.[0]
-  if (!server?.url) return spec.baseUrl
-  const value = server.url.replace(/\{([^}]+)\}/g, (_, key) => {
-    const defaultValue = server.variables?.[key]?.default
-    if (defaultValue === undefined) throw new Error(`Missing server variable: ${key}`)
-    return defaultValue
-  })
-  return new URL(value, swaggerDocumentUrl(spec)).href.replace(/\/$/, '')
-}
-
 export function parseEndpoints(document) {
   return Object.entries(document?.paths || {}).flatMap(([path, item]) =>
     Object.entries(item).filter(([method, operation]) => HTTP_METHODS.has(method) && operation && typeof operation === 'object')

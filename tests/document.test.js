@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { normalizeDocument } from '../ui/src/utils/document.js'
-import { getApiBaseUrl, parseEndpoints, documentUrl, proxyUrl } from '../ui/src/utils/aggregator.js'
+import { parseEndpoints, documentUrl, proxyUrl } from '../ui/src/utils/aggregator.js'
 import { buildRequestUrl, buildRequestHeaders, formEntries } from '../ui/src/utils/request.js'
 
 const spec = { id: 'one', baseUrl: 'https://api.example.com', swaggerJsonPath: '/swagger/v1/swagger.json' }
@@ -22,7 +22,7 @@ test('upgrades Swagger 2.0 definitions, inherited parameters, body and response 
   assert.match(document.openapi, /^3\./)
   assert.equal(operation.parameters[0].schema.type, 'integer')
   assert.equal(operation.requestBody.content['application/json'].schema.$ref, '#/components/schemas/User')
-  assert.equal(getApiBaseUrl(spec, document, operation, '/users/{id}'), 'https://api.example.com/v2')
+  assert.equal(document.servers[0].url, 'https://api.example.com/v2')
   assert.equal(parseEndpoints(document).length, 1)
 })
 
@@ -49,17 +49,6 @@ test('merges path-level parameter refs and resolves shared bodies and responses'
   assert.equal(operation.responses[200].description, 'OK')
   assert.ok(operation.requestBody.content)
   assert.equal(parseEndpoints(document).length, 1)
-})
-
-test('selects explicit base URL, scoped servers, relative servers and server variables', () => {
-  const document = { servers: [{ url: '/root' }], paths: { '/items': { servers: [{ url: '/path' }] } } }
-  const operation = { servers: [{ url: 'https://{host}/v1', variables: { host: { default: 'example.com' } } }] }
-  assert.equal(getApiBaseUrl(spec, document, operation, '/items'), 'https://example.com/v1')
-  assert.equal(getApiBaseUrl(spec, document, {}, '/items'), 'https://api.example.com/path')
-  assert.equal(getApiBaseUrl(spec, document, {}, '/other'), 'https://api.example.com/root')
-  assert.equal(getApiBaseUrl(spec, {}, {}, '/items'), 'https://api.example.com')
-  assert.equal(getApiBaseUrl({ ...spec, baseUrl: 'https://api.example.com/gateway' }, {}, {}, '/items'), 'https://api.example.com/gateway')
-  assert.equal(getApiBaseUrl({ ...spec, apiBaseUrl: 'https://gateway.test/api' }, document, operation), 'https://gateway.test/api')
 })
 
 test('encodes path and query values, retains false and zero, and sends entered header parameters', () => {

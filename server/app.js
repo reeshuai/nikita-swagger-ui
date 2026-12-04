@@ -69,12 +69,14 @@ export function createApp({ config, configFile, store, adminToken = '', staticDi
   const getConfig = async () => store ? store.get() : normalizeStoredConfig(config ?? JSON.parse(await readFile(configFile, 'utf8')))
   const effectiveToken = settings => adminToken || settings.adminToken || ''
   const requireAdmin = async (req, res, next) => {
-    const token = effectiveToken(await getConfig())
+    const settings = await getConfig()
+    const token = effectiveToken(settings)
     if (token) {
       const supplied = req.headers.authorization || ''
+      const expected = `Basic ${Buffer.from(`${settings.adminAccount}:${token}`, 'utf8').toString('base64')}`
       const digest = value => createHash('sha256').update(value).digest()
-      if (!timingSafeEqual(digest(supplied), digest(`Bearer ${token}`))) {
-        return res.status(401).json({ error: '管理口令不正确或尚未登录。' })
+      if (!settings.adminAccount || !timingSafeEqual(digest(supplied), digest(expected))) {
+        return res.status(401).json({ error: '管理账号或口令不正确或尚未登录。' })
       }
     }
     next()
@@ -130,9 +132,7 @@ export function createApp({ config, configFile, store, adminToken = '', staticDi
     } else if (suffix.pathname === '/request') {
       try {
         target = httpUrl(suffix.searchParams.get('url'), 'Request URL')
-        const origins = [new URL(spec.baseUrl).origin]
-        if (spec.apiBaseUrl) origins.push(new URL(spec.apiBaseUrl).origin)
-        if (!origins.includes(target.origin)) {
+        if (target.origin !== new URL(spec.baseUrl).origin) {
           return res.status(403).json({ error: 'Request origin is not registered for this service' })
         }
       } catch (error) {

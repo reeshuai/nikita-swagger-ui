@@ -129,11 +129,6 @@ export function normalizeConfig(input) {
     }
     const name = typeof entry.name === 'string' && entry.name.trim() ? entry.name.trim() : id
     const result = { id, name, baseUrl, swaggerJsonPath: `/${swaggerJsonPath.replace(/^\/+/, '')}` }
-    if (entry.apiBaseUrl) {
-      const apiBaseUrl = httpUrl(entry.apiBaseUrl, `${id}.apiBaseUrl`)
-      if (apiBaseUrl.search) throw new Error(`${id}.apiBaseUrl must not contain a query`)
-      result.apiBaseUrl = apiBaseUrl.href.replace(/\/$/, '')
-    }
     return result
   })
   const styles = normalizeStyles(input.styles)

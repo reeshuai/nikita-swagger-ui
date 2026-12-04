@@ -81,7 +81,7 @@ const app = createApp({ store, staticDir: path.join(root, 'ui/dist') })
 const server = app.listen(4178, '127.0.0.1', () => console.log('Browser test server: http://127.0.0.1:4178'))
 const protectedStore = new ConfigStore(path.join(temporary, 'protected-config.json'))
 await protectedStore.initialize()
-await protectedStore.save({ ...await store.get(), adminToken: 'browser-admin-secret' })
+await protectedStore.save({ ...await store.get(), adminAccount: '管理员12345', adminToken: 'browser-admin-secret' })
 const protectedServer = createApp({ store: protectedStore, staticDir: path.join(root, 'ui/dist') })
   .listen(4179, '127.0.0.1')
 const shutdown = () => {
