@@ -38,7 +38,7 @@ function validateRequiredParams(values, parameters, body, bodySchema, formSchema
   return errors
 }
 
-function MainContent({ operation, apiData, spec, mode, styles, storageScope, theme, authToken, isTryPanelCollapsed, hasApiData, error, onRetry }) {
+function MainContent({ operation, apiData, spec, mode, styles, storageScope, theme, authToken, enableTryPanel, isTryPanelCollapsed, hasApiData, error, onRetry }) {
   const [collapsedSections, setCollapsedSections] = useState({ parameters: false, requestBody: false })
   const [responseCopySuccess, setResponseCopySuccess] = useState(false)
   const [validationError, setValidationError] = useState(null)
@@ -72,6 +72,7 @@ function MainContent({ operation, apiData, spec, mode, styles, storageScope, the
   const apiBaseUrl = spec?.apiBaseUrl || ''
   const { loading, responseData, sendRequest } = useApiRequest({ authToken, spec, mode, apiBaseUrl })
   const handleSendRequest = () => {
+    if (!enableTryPanel) return
     const errors = validateRequiredParams(paramValues, resolvedParameters, requestBody, requestBodySchema, multipartSchema, op)
     setValidationError(errors.length ? errors.join('\n') : null)
     if (!errors.length) sendRequest({ method, path, paramValues, groupedParams, requestBodySchema, requestBody, op, multipartSchema })
@@ -115,15 +116,15 @@ function MainContent({ operation, apiData, spec, mode, styles, storageScope, the
           <span className="meta-label">server:</span><span className="meta-value request-server" title={apiBaseUrl}>{apiBaseUrl}</span>
         </div>
       </div>
-      <div className={`content-body-split${isTryPanelCollapsed ? ' try-panel-collapsed' : ''}`}>
+      <div className={`content-body-split${!enableTryPanel || isTryPanelCollapsed ? ' try-panel-collapsed' : ''}`}>
         <DocPanel op={op} styles={styles} theme={theme} groupedParams={groupedParams} requestBodySchema={requestBodySchema} multipartSchema={multipartSchema}
           isMultipartRequest={isMultipartRequest} responses={responses} collapsedSections={collapsedSections}
           onToggleSection={section => setCollapsedSections(previous => ({ ...previous, [section]: !previous[section] }))} />
-        <TryItPanel isCollapsed={isTryPanelCollapsed} method={method} path={path} op={op} apiBaseUrl={apiBaseUrl} requestBodySchema={requestBodySchema}
+        {enableTryPanel && <TryItPanel isCollapsed={isTryPanelCollapsed} method={method} path={path} op={op} apiBaseUrl={apiBaseUrl} requestBodySchema={requestBodySchema}
           multipartSchema={multipartSchema} isMultipartRequest={isMultipartRequest} requestBody={requestBody} onRequestBodyChange={setRequestBody}
           groupedParams={groupedParams} paramValues={paramValues} onParamChange={updateParamValue} authToken={authToken} styles={styles} theme={theme}
           loading={loading} responseData={responseData} onSendRequest={handleSendRequest} onCopyResponse={handleCopyResponse}
-          responseCopySuccess={responseCopySuccess} validationError={validationError} onClearValidationError={() => setValidationError(null)} />
+          responseCopySuccess={responseCopySuccess} validationError={validationError} onClearValidationError={() => setValidationError(null)} />}
       </div>
     </main>
   )

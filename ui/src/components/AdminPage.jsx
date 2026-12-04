@@ -226,6 +226,9 @@ function AdminPage() {
               <label className="admin-logo-option"><input type="checkbox" checked={config.isShowLogo ?? false} disabled={view === 'json'} onChange={event => {
                 setConfig(previous => ({ ...previous, isShowLogo: event.target.checked })); setMessage(null)
               }} />显示 Logo</label>
+              <label className="admin-logo-option"><input type="checkbox" checked={config.enableTryPanel ?? false} disabled={view === 'json'} onChange={event => {
+                setConfig(previous => ({ ...previous, enableTryPanel: event.target.checked })); setMessage(null)
+              }} />启用测试面板</label>
               <label className="admin-width-option"><span>侧边栏最大宽度（px）</span><input type="number" min={MIN_SIDEBAR_WIDTH} step="1" required disabled={view === 'json'} value={Number.parseInt(config.sidebarMaxWidth, 10) || ''} onChange={event => {
                 setConfig(previous => ({ ...previous, sidebarMaxWidth: `${event.target.value}px` })); setMessage(null)
               }} /></label>

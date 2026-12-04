@@ -6,7 +6,7 @@ import path from 'node:path'
 import { ConfigStore } from '../server/config-store.js'
 import { DEFAULT_STYLE_CONFIG, normalizeConfig } from '../shared/config.js'
 
-const settings = { mode: 'direct', proxyTimeoutMs: 15000, isShowLogo: false, sidebarMaxWidth: '600px', logDirectory: './logs', logRetentionDays: 7, styles: DEFAULT_STYLE_CONFIG, spes: [{ id: 'one', name: 'One', apiBaseUrl: 'http://localhost:8080', swaggerJsonUrl: 'http://localhost:8080/swagger.json' }] }
+const settings = { mode: 'direct', proxyTimeoutMs: 15000, isShowLogo: false, enableTryPanel: false, sidebarMaxWidth: '600px', logDirectory: './logs', logRetentionDays: 7, styles: DEFAULT_STYLE_CONFIG, spes: [{ id: 'one', name: 'One', apiBaseUrl: 'http://localhost:8080', swaggerJsonUrl: 'http://localhost:8080/swagger.json' }] }
 
 async function fixture(t, options) {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'swagger-config-'))
@@ -21,6 +21,7 @@ test('creates missing directories and default config, preserves existing config 
   const { store, file } = await fixture(t)
   assert.equal((await store.get()).spes.length, 2)
   assert.equal((await store.get()).isShowLogo, false)
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).enableTryPanel, false)
   assert.equal((await store.get()).sidebarMaxWidth, '600px')
   assert.equal((await store.get()).logDirectory, './logs')
   assert.equal((await store.get()).logRetentionDays, 7)
@@ -43,7 +44,7 @@ test('persists validated changes and reads external file edits without restartin
   await store.save(settings)
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { ...settings, adminAccount, adminToken })
   await writeFile(file, JSON.stringify({ mode: 'proxy', spes: [] }))
-  assert.deepEqual(await store.get(), { mode: 'proxy', proxyTimeoutMs: 15000, isShowLogo: false, sidebarMaxWidth: '600px', logDirectory: './logs', logRetentionDays: 7, styles: normalizeConfig({ spes: [] }).styles, spes: [] })
+  assert.deepEqual(await store.get(), { mode: 'proxy', proxyTimeoutMs: 15000, isShowLogo: false, enableTryPanel: false, sidebarMaxWidth: '600px', logDirectory: './logs', logRetentionDays: 7, styles: normalizeConfig({ spes: [] }).styles, spes: [] })
 })
 
 test('reports generated credentials after creation without repeating them on saves or restarts', async t => {
@@ -79,6 +80,7 @@ test('rejects invalid modes, duplicate ids and unsafe URLs without replacing con
   for (const invalid of [
     { ...settings, mode: 'invalid' },
     { ...settings, isShowLogo: 'false' },
+    ...['false', 'true', 0, 1, null, {}].map(enableTryPanel => ({ ...settings, enableTryPanel })),
     ...[0, -1, 1.5, '15000', null, 2147483648, Infinity, NaN, true].map(proxyTimeoutMs => ({ ...settings, proxyTimeoutMs })),
     ...['', 1, null, '../logs\ninvalid'].map(logDirectory => ({ ...settings, logDirectory })),
     ...[0, -1, 7.5, '7', 3651, null].map(logRetentionDays => ({ ...settings, logRetentionDays })),
@@ -97,7 +99,22 @@ test('rejects invalid modes, duplicate ids and unsafe URLs without replacing con
 })
 
 test('accepts specs alias and empty configuration', () => {
-  assert.deepEqual(normalizeConfig({ specs: [] }), { mode: 'proxy', proxyTimeoutMs: 15000, isShowLogo: false, sidebarMaxWidth: '600px', logDirectory: './logs', logRetentionDays: 7, styles: normalizeConfig({ spes: [] }).styles, spes: [] })
+  assert.deepEqual(normalizeConfig({ specs: [] }), { mode: 'proxy', proxyTimeoutMs: 15000, isShowLogo: false, enableTryPanel: false, sidebarMaxWidth: '600px', logDirectory: './logs', logRetentionDays: 7, styles: normalizeConfig({ spes: [] }).styles, spes: [] })
+})
+
+test('adds a disabled test panel to legacy files and preserves an explicitly enabled panel', async t => {
+  const { store, file } = await fixture(t)
+  const original = await store.get()
+  const { enableTryPanel, ...legacy } = original
+  assert.equal(enableTryPanel, false)
+  await writeFile(file, JSON.stringify(legacy))
+  assert.deepEqual(await new ConfigStore(file).initialize(), original)
+  const content = await readFile(file, 'utf8')
+  assert.deepEqual(JSON.parse(content), original)
+  await new ConfigStore(file).initialize()
+  assert.equal(await readFile(file, 'utf8'), content)
+  await store.save({ ...original, enableTryPanel: true })
+  assert.equal((await new ConfigStore(file).initialize()).enableTryPanel, true)
 })
 
 test('adds the proxy timeout to existing files once without changing credentials or services', async t => {
@@ -157,7 +174,7 @@ test('single-file Docker bind mount fallback preserves inode and truncates short
   const { adminAccount, adminToken } = await store.get()
   await store.save({ mode: 'direct', spes: [] })
   assert.equal((await stat(file)).ino, before.ino)
-  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { mode: 'direct', proxyTimeoutMs: 15000, isShowLogo: false, sidebarMaxWidth: '600px', logDirectory: './logs', logRetentionDays: 7, styles: normalizeConfig({ spes: [] }).styles, spes: [], adminAccount, adminToken })
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { mode: 'direct', proxyTimeoutMs: 15000, isShowLogo: false, enableTryPanel: false, sidebarMaxWidth: '600px', logDirectory: './logs', logRetentionDays: 7, styles: normalizeConfig({ spes: [] }).styles, spes: [], adminAccount, adminToken })
   assert.deepEqual(await readdir(path.dirname(file)), ['swagger-config.json'])
 })
 

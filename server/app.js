@@ -129,6 +129,9 @@ export function createApp({ config, configFile, store, staticDir, devMiddleware,
       }
       target = new URL(source)
     } else if (suffix.pathname === '/request') {
+      if (!settings.enableTryPanel) {
+        return res.status(403).json({ error: 'API testing is disabled (enableTryPanel is false)' })
+      }
       try {
         target = httpUrl(suffix.searchParams.get('url'), 'Request URL')
         if (target.origin !== new URL(spec.apiBaseUrl).origin) {
