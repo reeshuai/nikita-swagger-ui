@@ -72,6 +72,7 @@ const store = new ConfigStore(path.join(temporary, 'swagger-config.json'))
 await store.initialize()
 await store.save({
   mode: 'proxy',
+  enableTryPanel: true,
   adminToken: '',
   spes: [
     { id: 'visa-api', name: '10060-入境签证-visa-api', apiBaseUrl: origin, swaggerJsonUrl: `${documentOrigin}/visa/swagger.json` },

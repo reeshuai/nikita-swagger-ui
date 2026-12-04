@@ -22,8 +22,10 @@ async function listen(t, server) {
   return `http://127.0.0.1:${server.address().port}`
 }
 
-async function fixture(t, { mode = 'proxy', adminToken = '', proxyTimeoutMs = 2000 } = {}) {
+async function fixture(t, { mode = 'proxy', adminToken = '', proxyTimeoutMs = 2000, enableTryPanel = true } = {}) {
+  const upstreamRequests = []
   const upstream = http.createServer(async (req, res) => {
+    upstreamRequests.push({ method: req.method, url: req.url })
     if (req.url === '/slow') return
     if (req.url === '/gzip') {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' })
@@ -40,12 +42,45 @@ async function fixture(t, { mode = 'proxy', adminToken = '', proxyTimeoutMs = 20
   t.after(() => rm(directory, { recursive: true, force: true }))
   const store = new ConfigStore(path.join(directory, 'config.json'))
   await store.initialize()
-  await store.save({ mode, proxyTimeoutMs, adminAccount: 'admin12345', adminToken, spes: [{ id: 'one', name: 'One', apiBaseUrl: target, swaggerJsonUrl: `${target}/swagger.json?key=1` }] })
+  await store.save({ mode, proxyTimeoutMs, enableTryPanel, adminAccount: 'admin12345', adminToken, spes: [{ id: 'one', name: 'One', apiBaseUrl: target, swaggerJsonUrl: `${target}/swagger.json?key=1` }] })
   const app = createApp({ store })
   const base = await listen(t, http.createServer(app))
   const proxy = url => `${base}/api/aggregator/specs/one/request?url=${encodeURIComponent(url)}`
-  return { target, base, proxy, store }
+  return { target, base, proxy, store, upstreamRequests }
 }
+
+test('blocks all API proxy methods when testing is disabled or omitted while allowing documents', async t => {
+  const { target, base, proxy, store, upstreamRequests } = await fixture(t, { enableTryPanel: false })
+  for (const method of ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
+    const response = await fetch(proxy(`${target}/blocked`), { method })
+    assert.equal(response.status, 403)
+    if (method !== 'HEAD') assert.match((await response.json()).error, /enableTryPanel/)
+  }
+  assert.deepEqual(upstreamRequests, [])
+  assert.equal((await fetch(`${base}/api/aggregator/specs/one/document`)).status, 200)
+  const { enableTryPanel, ...legacy } = await store.get()
+  assert.equal(enableTryPanel, false)
+  await writeFile(store.file, JSON.stringify(legacy))
+  const before = upstreamRequests.length
+  assert.equal((await fetch(proxy(`${target}/blocked`))).status, 403)
+  assert.equal(upstreamRequests.length, before)
+})
+
+test('admin changes enable and revoke API proxy access immediately', async t => {
+  const { target, base, proxy, store, upstreamRequests } = await fixture(t, { enableTryPanel: false })
+  const settings = (await store.snapshot()).config
+  for (const enabled of [true, false, true]) {
+    const saved = await fetch(`${base}/api/aggregator/config`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...settings, enableTryPanel: enabled }),
+    })
+    assert.equal(saved.status, 200)
+    assert.equal((await saved.json()).config.enableTryPanel, enabled)
+    const before = upstreamRequests.length
+    assert.equal((await fetch(proxy(`${target}/test`))).status, enabled ? 200 : 403)
+    assert.equal(upstreamRequests.length, before + Number(enabled))
+  }
+})
 
 test('proxies Swagger document including its original query and auth header', async t => {
   const { base } = await fixture(t)
@@ -142,7 +177,7 @@ test('admin saves persist immediately, require configured token and reject stale
   })).json()
   assert.equal(snapshot.requiresAuth, true)
   const url = `${base}/api/aggregator/config`
-  const settings = { mode: 'direct', proxyTimeoutMs: 15000, isShowLogo: false, sidebarMaxWidth: '600px', logDirectory: './logs', logRetentionDays: 7, styles: normalizeConfig({ spes: [] }).styles, spes: [] }
+  const settings = { mode: 'direct', proxyTimeoutMs: 15000, isShowLogo: false, enableTryPanel: false, sidebarMaxWidth: '600px', logDirectory: './logs', logRetentionDays: 7, styles: normalizeConfig({ spes: [] }).styles, spes: [] }
   const headers = { 'Content-Type': 'application/json', 'If-Match': snapshot.revision }
   assert.equal((await fetch(url, { method: 'PUT', headers, body: JSON.stringify(settings) })).status, 401)
   Object.assign(headers, adminHeaders('admin-secret'))

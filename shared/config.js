@@ -1,6 +1,6 @@
 export const AGGREGATOR_PATH = '/api/aggregator'
 export const MIN_SIDEBAR_WIDTH = 260
-export const DEFAULT_UI_CONFIG = { isShowLogo: false, sidebarMaxWidth: '600px' }
+export const DEFAULT_UI_CONFIG = { isShowLogo: false, enableTryPanel: false, sidebarMaxWidth: '600px' }
 export const DEFAULT_LOG_CONFIG = { logDirectory: './logs', logRetentionDays: 7 }
 export const DEFAULT_PROXY_TIMEOUT_MS = 15000
 export const MAX_PROXY_TIMEOUT_MS = 2147483647
@@ -88,6 +88,8 @@ export function normalizeConfig(input) {
   }
   const isShowLogo = input.isShowLogo ?? DEFAULT_UI_CONFIG.isShowLogo
   if (typeof isShowLogo !== 'boolean') throw new Error('isShowLogo must be a boolean')
+  const enableTryPanel = input.enableTryPanel === undefined ? DEFAULT_UI_CONFIG.enableTryPanel : input.enableTryPanel
+  if (typeof enableTryPanel !== 'boolean') throw new Error('enableTryPanel must be a boolean')
   const width = input.sidebarMaxWidth ?? DEFAULT_UI_CONFIG.sidebarMaxWidth
   const widthInPixels = typeof width === 'string' && /^\d+px$/.test(width.trim())
     ? Number(width.trim().slice(0, -2)) : width
@@ -121,5 +123,5 @@ export function normalizeConfig(input) {
     return { id, name, apiBaseUrl, swaggerJsonUrl }
   })
   const styles = normalizeStyles(input.styles)
-  return { mode, proxyTimeoutMs, isShowLogo, sidebarMaxWidth: `${widthInPixels}px`, logDirectory: logDirectory.trim(), logRetentionDays, styles, spes }
+  return { mode, proxyTimeoutMs, isShowLogo, enableTryPanel, sidebarMaxWidth: `${widthInPixels}px`, logDirectory: logDirectory.trim(), logRetentionDays, styles, spes }
 }

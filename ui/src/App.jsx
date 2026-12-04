@@ -35,6 +35,7 @@ function App() {
   const effectiveSidebarWidth = Math.max(MIN_SIDEBAR_WIDTH, Math.min(sidebarMaxWidth, sidebarWidth))
   const spec = config?.spes.find(item => item.id === selectedId) || config?.spes[0] || null
   const mode = config?.mode || 'proxy'
+  const enableTryPanel = config?.enableTryPanel === true
   const source = spec?.swaggerJsonUrl || ''
   const scope = spec ? `${spec.id}:${source}` : ''
   const authToken = tokens[scope] || ''
@@ -165,7 +166,7 @@ function App() {
               <button className="icon-button" title="导出文档" aria-label="导出文档" onClick={() => setIsExportOpen(true)} disabled={!apiData}><Download size={17} /></button>
               <button className="icon-button" title="服务设置" aria-label="服务设置" onClick={() => setIsSettingsOpen(true)} disabled={!spec}><Lock size={17} /></button>
               <a className="icon-button" href="/admin" title="配置管理" aria-label="配置管理"><Settings size={17} /></a>
-              <button className="icon-button" title={tryPanelCollapsed ? '展开测试面板' : '收起测试面板'} aria-label={tryPanelCollapsed ? '展开测试面板' : '收起测试面板'} aria-controls="try-panel" aria-expanded={!tryPanelCollapsed} disabled={!selectedOperation} onClick={() => setTryPanelCollapsed(value => !value)}>{tryPanelCollapsed ? <PanelRightOpen size={17} /> : <PanelRightClose size={17} />}</button>
+              {enableTryPanel && <button className="icon-button" title={tryPanelCollapsed ? '展开测试面板' : '收起测试面板'} aria-label={tryPanelCollapsed ? '展开测试面板' : '收起测试面板'} aria-controls="try-panel" aria-expanded={!tryPanelCollapsed} disabled={!selectedOperation} onClick={() => setTryPanelCollapsed(value => !value)}>{tryPanelCollapsed ? <PanelRightOpen size={17} /> : <PanelRightClose size={17} />}</button>}
             </div>
           </div>
         </header>
@@ -173,7 +174,7 @@ function App() {
           <div className="document-loading" role="status"><LoaderCircle className="spin" size={24} /><span>{configState.loading ? '加载服务配置…' : '加载接口文档…'}</span></div>
         ) : (
           <MainContent key={`${scope}:${selectedEndpoint}`} operation={selectedOperation} apiData={apiData} spec={spec} mode={mode} styles={config?.styles} theme={theme} storageScope={scope}
-            authToken={authToken} isTryPanelCollapsed={tryPanelCollapsed} hasApiData={!!apiData}
+            authToken={authToken} enableTryPanel={enableTryPanel} isTryPanelCollapsed={tryPanelCollapsed} hasApiData={!!apiData}
             error={error || (!spec ? '请通过管理页面添加服务。' : null)} onRetry={retry} />
         )}
       </div>

@@ -48,6 +48,7 @@ npm start
   "mode": "proxy",
   "proxyTimeoutMs": 15000,
   "isShowLogo": false,
+  "enableTryPanel": false,
   "sidebarMaxWidth": "600px",
   "logDirectory": "./logs",
   "logRetentionDays": 7,
@@ -70,6 +71,7 @@ npm start
 - `apiBaseUrl`：发送接口调试请求的绝对 HTTP(S) 服务器地址，可包含路径前缀。例如 `https://api.example.com/gateway` 调试 `/orders` 时会请求 `/gateway/orders`。不允许查询参数、账号密码或片段。OpenAPI 的 `servers` 和 Swagger 2.0 的 host/basePath 均不会覆盖此配置。
 - `swaggerJsonUrl`：访问 Swagger / OpenAPI JSON 文档的完整 HTTP(S) 地址，可带查询参数，也可与 `apiBaseUrl` 使用不同的服务器或路径。文档读取直接使用此地址，不再拼接其他地址；不允许账号密码或片段。
 - `isShowLogo`：是否显示文档侧栏中的 Logo 行，默认 `false`。
+- `enableTryPanel`：是否启用接口测试面板，默认 `false`，旧配置未填写时也视为关闭。可在 `/admin` 的“界面设置”中开启。关闭后隐藏测试面板及其展开／收起按钮，后端拒绝所有 `/api/aggregator/specs/:id/request` 调试代理请求并返回 `403`，文档读取不受影响。开启后，页面上的收起操作只影响布局，不会禁用代理；保存配置后立即生效，无需重启。
 - `sidebarMaxWidth`：可拖动侧栏的最大宽度，默认 `"600px"`，最小为 `260px`。
 - `styles`：导航标签、路径、摘要、Tag、参数和响应等界面文字样式。颜色支持单个 CSS 色值，也支持分别设置 `dark` 和 `light` 主题颜色。管理页提供颜色选择器、字号设置和恢复默认值操作。
 - `logDirectory`：日志目录；相对路径以配置文件所在目录为基准，默认 `./logs`。

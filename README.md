@@ -48,6 +48,7 @@ Example:
   "mode": "proxy",
   "proxyTimeoutMs": 15000,
   "isShowLogo": false,
+  "enableTryPanel": false,
   "sidebarMaxWidth": "600px",
   "logDirectory": "./logs",
   "logRetentionDays": 7,
@@ -70,6 +71,7 @@ Example:
 - `apiBaseUrl`: the absolute HTTP(S) server address used for API test requests, including any path prefix. For example, `https://api.example.com/gateway` with an operation at `/orders` sends requests to `/gateway/orders`. Queries, credentials, and fragments are not allowed. OpenAPI `servers` and Swagger 2.0 host/basePath values do not override this setting.
 - `swaggerJsonUrl`: the complete HTTP(S) URL of the Swagger/OpenAPI JSON document. It can include query parameters and use a different server or path from `apiBaseUrl`. It is fetched directly without appending or prefixing another address; credentials and fragments are not allowed.
 - `isShowLogo`: whether to show the logo row in the documentation sidebar; defaults to `false`.
+- `enableTryPanel`: enables API testing; defaults to `false`, including when omitted in existing configurations. Enable it under appearance settings in `/admin`. When disabled, the test panel and its toggle are removed, and the backend returns `403` for all `/api/aggregator/specs/:id/request` proxy calls. Document loading remains available. Collapsing an enabled panel only changes the layout and does not disable the proxy. Saved changes take effect without restarting.
 - `sidebarMaxWidth`: maximum resizable sidebar width; defaults to `"600px"` and has a minimum of `260px`.
 - `styles`: configurable text styles for navigation labels, paths, summaries, tags, parameters, and responses. Colors may be a single CSS color or separate `dark` and `light` values. The admin page provides color pickers, size controls, and a reset-to-default action.
 - `logDirectory`: log folder, relative to the configuration file unless absolute; defaults to `./logs`.
