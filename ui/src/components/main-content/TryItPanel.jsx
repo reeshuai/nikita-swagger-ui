@@ -3,6 +3,7 @@ import hljs from 'highlight.js/lib/core'
 import json from 'highlight.js/lib/languages/json'
 import CodeExample from './CodeExample'
 import { useCodeExamples } from '../../hooks/useCodeExamples'
+import { copyText } from '../../utils/clipboard'
 import ParamsInput from './ParamsInput'
 import MultipartInput from './MultipartInput'
 import ResponseDisplay from './ResponseDisplay'
@@ -105,7 +106,7 @@ function TryItPanel({
 
   const handleCopyCode = async () => {
     try {
-      await navigator.clipboard.writeText(codeExamples[activeLang])
+      await copyText(codeExamples[activeLang])
       setCopySuccess(true)
       setTimeout(() => setCopySuccess(false), 2000)
     } catch (err) {

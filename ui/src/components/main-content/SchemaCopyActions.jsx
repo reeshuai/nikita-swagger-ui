@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Check, FileJson, FileType2 } from 'lucide-react'
 import { schemaToJson, schemaToTypeScript } from '../../utils/schemaExport'
+import { copyText } from '../../utils/clipboard'
 
 function SchemaCopyActions({ schema, name, resolveRef }) {
   const [status, setStatus] = useState(null)
@@ -12,7 +13,7 @@ function SchemaCopyActions({ schema, name, resolveRef }) {
   const copy = async kind => {
     try {
       const text = kind === 'json' ? schemaToJson(schema, resolveRef) : schemaToTypeScript(schema, name, resolveRef)
-      await navigator.clipboard.writeText(text)
+      await copyText(text)
       setStatus({ kind, success: true })
     } catch {
       setStatus({ kind, success: false })

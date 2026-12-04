@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from 'react'
 import { AlertCircle, RefreshCw, Settings, Copy, Check } from 'lucide-react'
 import { useSchemaResolver, useApiRequest, useEndpointParams } from '../hooks'
 import { requestContentType } from '../utils/request'
+import { copyText } from '../utils/clipboard'
 import { DocPanel, TryItPanel } from './main-content'
 import './MainContent.scss'
 
@@ -16,7 +17,7 @@ function EndpointCopyButton({ text, label }) {
   }, [status])
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(text)
+      await copyText(text)
       setStatus('copied')
     } catch {
       setStatus('failed')
@@ -104,7 +105,7 @@ function MainContent({ operation, apiData, spec, mode, styles, storageScope, the
     if (!responseData) return
     const text = responseData.error ? responseData.message : typeof responseData.data === 'string'
       ? responseData.data : JSON.stringify(responseData.data, null, 2)
-    await navigator.clipboard.writeText(text)
+    await copyText(text)
     setResponseCopySuccess(true)
     setTimeout(() => setResponseCopySuccess(false), 2000)
   }
