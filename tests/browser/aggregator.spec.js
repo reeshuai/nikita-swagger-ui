@@ -539,6 +539,78 @@ test('schema copy reports failure and restores focus when both clipboard methods
   await expect(page.locator('textarea')).toHaveCount(textareaCount)
 })
 
+for (const mode of ['proxy', 'direct']) {
+  test(`large JSON responses keep the workspace interactive and preserve full copy and download (${mode})`, async ({ page, context, request }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    const saved = await request.put('/api/aggregator/config', { data: { ...baseline, mode } })
+    expect(saved.ok()).toBeTruthy()
+    const path = '/TeamTravelVisaApi/StaticFile/area.json'
+    const payload = JSON.stringify(Array.from({ length: 3221 }, (_, id) => ({
+      id, name: `Area ${id}`, description: 'Regional information '.repeat(12), children: [],
+    })))
+    expect(payload.length).toBeGreaterThan(740000)
+    let body = payload
+    let contentType = 'application/json'
+    await page.route(url => url.pathname.endsWith('/specs/visa-api/document') || url.pathname === '/visa/swagger.json', async route => {
+      const upstream = await route.fetch()
+      const document = await upstream.json()
+      document.paths[path] = { get: {
+        tags: ['Items'], summary: 'Area data',
+        responses: { 200: { description: 'OK', content: { 'application/json': { schema: { type: 'array', items: { type: 'object' } } } } } },
+      } }
+      await route.fulfill({ response: upstream, json: document })
+    })
+    await page.route(url => url.pathname.endsWith('/request') || url.pathname === path, route =>
+      route.fulfill({ status: 200, contentType, body }))
+    await page.goto(`/?service=visa-api&endpoint=${encodeURIComponent(`GET ${path}`)}`)
+    const response = page.locator('.response-display')
+    const code = response.locator('code')
+    const send = page.getByRole('button', { name: 'send request', exact: true })
+    await send.click()
+    await expect(response.getByRole('status')).toContainText('仅预览部分响应')
+    await expect(send).toBeEnabled()
+    const rendering = await code.evaluate(element => ({
+      length: element.textContent.length, nodes: element.querySelectorAll('*').length, highlighted: element.hasAttribute('data-highlighted'),
+    }))
+    expect(rendering.length).toBeLessThanOrEqual(32 * 1024)
+    expect(rendering.nodes).toBe(0)
+    expect(rendering.highlighted).toBe(false)
+    await page.getByRole('button', { name: '切换主题', exact: true }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+    await page.getByRole('button', { name: '收起测试面板', exact: true }).click()
+    await expect(response).toBeHidden()
+    await page.getByRole('button', { name: '展开测试面板', exact: true }).click()
+    await response.getByRole('button', { name: 'copy', exact: true }).click()
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(payload)
+    const downloadEvent = page.waitForEvent('download')
+    await response.getByRole('button', { name: '下载完整响应' }).click()
+    const download = await downloadEvent
+    expect(download.suggestedFilename()).toBe('response.json')
+    const stream = await download.createReadStream()
+    const chunks = []
+    for await (const chunk of stream) chunks.push(chunk)
+    expect(Buffer.concat(chunks).toString()).toBe(payload)
+    await page.screenshot({ path: `test-results/large-response-${mode}.png`, fullPage: true })
+
+    body = '{"updated":true}'
+    await send.click()
+    await expect(code).toHaveText('{\n  "updated": true\n}')
+    await expect(code).toHaveAttribute('data-highlighted', 'yes')
+    await expect(response.getByRole('status')).toHaveCount(0)
+    await expect(response.getByRole('button', { name: '下载完整响应' })).toHaveCount(0)
+    contentType = 'text/plain'
+    body = '<html>literal response</html>'
+    await send.click()
+    await expect(code).toHaveText(body)
+    await expect(code.locator('html')).toHaveCount(0)
+    await expect(code).not.toHaveAttribute('data-highlighted', 'yes')
+    body = ''
+    await send.click()
+    await expect(code).toBeEmpty()
+    await expect(send).toBeEnabled()
+  })
+}
+
 test('uploads files and exports only HTTP operations', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: /POST.*\/upload/ }).click()

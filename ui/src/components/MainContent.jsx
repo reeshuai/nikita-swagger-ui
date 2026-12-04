@@ -81,8 +81,7 @@ function MainContent({ operation, apiData, spec, mode, styles, storageScope, the
   }
   const handleCopyResponse = async () => {
     if (!responseData) return
-    const text = responseData.error ? responseData.message : typeof responseData.data === 'string'
-      ? responseData.data : JSON.stringify(responseData.data, null, 2)
+    const text = responseData.error ? responseData.message : responseData.text
     await copyText(text)
     setResponseCopySuccess(true)
     setTimeout(() => setResponseCopySuccess(false), 2000)
