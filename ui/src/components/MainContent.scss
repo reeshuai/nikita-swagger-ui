@@ -30,24 +30,6 @@
   max-width: 100%;
 }
 
-.endpoint-copy {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 20px;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  border-radius: 3px;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-
-  &:hover { background: var(--input-bg); color: var(--text-primary); }
-  &:focus-visible { outline: 2px solid var(--accent-info); outline-offset: 1px; }
-}
-
 .method-badge {
   display: flex;
   align-items: center;
