@@ -340,9 +340,14 @@
   display: flex; align-items: center; gap: 6px; width: 100%; min-height: 32px; padding: 5px 6px;
   color: var(--text-primary); background: var(--page-bg);
   border: 0;
-  text-align: left; cursor: pointer;
   &:hover { background: var(--sidebar-hover-bg); }
-  &:focus-visible { outline: 2px solid var(--accent-info); outline-offset: -2px; }
+  &:has(:focus-visible) { outline: 2px solid var(--accent-info); outline-offset: -2px; }
+}
+.nav-group-toggle {
+  display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0;
+  padding: 0; border: 0; background: transparent; color: inherit;
+  text-align: left; cursor: pointer;
+  &:focus-visible { outline: none; }
 }
 .nav-group.has-active-endpoint .group-count { color: var(--accent-green); }
 .nav-group-heading:has(.tag-description) .group-label { max-width: 50%; flex-shrink: 1; }
