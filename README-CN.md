@@ -111,19 +111,7 @@ docker run -d --name swagger-ui -p 3000:3000 \
   nikita-swagger-aggregator
 ```
 
-镜像以非 root 用户 `node`（UID 1000）运行，挂载的目录和文件需要允许该用户写入。主服务 Docker 镜像不包含独立的 `website/` 项目。
-
-## 独立官网
-
-`website/` 是单独的 Vite 工程，包含项目首页、文档页和嵌入式 UI 演示。它不是 API 聚合服务运行或部署所必需的内容，也不会打入主服务 Docker 镜像。保留其源码和演示资源，可独立开发和构建官网。
-
-```bash
-cd website
-npm ci
-npm run dev
-```
-
-使用 `npm run build` 构建官网。要用当前 UI 源码更新嵌入式演示，在 `website/` 目录执行 `npm run build:ui`；该命令会构建 `ui/` 并同步生成的演示资源。
+镜像以非 root 用户 `node`（UID 1000）运行，挂载的目录和文件需要允许该用户写入。
 
 ## 开发与测试
 
@@ -140,7 +128,6 @@ npm run test:e2e
 - `server/`：HTTP 服务、配置持久化、日志和代理。
 - `shared/`：供服务端与前端共用的配置校验。
 - `ui/`：接口文档和管理前端。
-- `website/`：可选的独立项目官网。
 - `tests/`：服务端、配置、文档和浏览器测试。
 
 ## 许可

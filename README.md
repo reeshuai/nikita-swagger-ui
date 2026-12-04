@@ -111,19 +111,7 @@ docker run -d --name swagger-ui -p 3000:3000 \
   nikita-swagger-aggregator
 ```
 
-The image runs as the non-root `node` user (UID 1000), so mounted files and directories must be writable by that user. The main Docker image does not include the standalone `website/` project.
-
-## Standalone project website
-
-`website/` is a separate Vite application containing the project homepage, docs page, and embedded UI demo. It is not required to run or deploy the API aggregator, and is not included in the main Docker image. Its source and demo assets are kept so the site can be developed and built independently.
-
-```bash
-cd website
-npm ci
-npm run dev
-```
-
-Build the website with `npm run build`. To refresh its embedded demo from the current UI source, run `npm run build:ui` from `website/`; this builds `ui/` and synchronizes the generated demo assets.
+The image runs as the non-root `node` user (UID 1000), so mounted files and directories must be writable by that user.
 
 ## Development and tests
 
@@ -140,7 +128,6 @@ Project layout:
 - `server/`: HTTP server, configuration persistence, logging, and proxy.
 - `shared/`: configuration validation shared by the server and UI.
 - `ui/`: API documentation and admin frontend.
-- `website/`: optional, standalone project website.
 - `tests/`: server, configuration, document, and browser tests.
 
 ## License
