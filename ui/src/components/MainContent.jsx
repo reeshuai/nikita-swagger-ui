@@ -1,11 +1,34 @@
-import { useState, useMemo } from 'react'
-import { AlertCircle, RefreshCw, Settings } from 'lucide-react'
+import { useState, useMemo, useEffect } from 'react'
+import { AlertCircle, RefreshCw, Settings, Copy, Check } from 'lucide-react'
 import { useSchemaResolver, useApiRequest, useEndpointParams } from '../hooks'
 import { requestContentType } from '../utils/request'
 import { DocPanel, TryItPanel } from './main-content'
 import './MainContent.scss'
 
 const EMPTY_PARAMETERS = []
+
+function EndpointCopyButton({ text, label }) {
+  const [status, setStatus] = useState('')
+  useEffect(() => {
+    if (!status) return
+    const timer = setTimeout(() => setStatus(''), 1500)
+    return () => clearTimeout(timer)
+  }, [status])
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setStatus('copied')
+    } catch {
+      setStatus('failed')
+    }
+  }
+  return (
+    <button type="button" className="endpoint-copy" aria-label={label}
+      title={status === 'copied' ? '已复制' : status === 'failed' ? '复制失败，请重试' : label} onClick={copy}>
+      {status === 'copied' ? <Check size={12} /> : <Copy size={12} />}
+    </button>
+  )
+}
 
 function validateRequiredParams(values, parameters, body, bodySchema, formSchema, op) {
   const errors = []
@@ -108,8 +131,14 @@ function MainContent({ operation, apiData, spec, mode, styles, storageScope, the
       <div className="content-header">
         <div className="endpoint-header">
           <div className={`method-badge ${method.toLowerCase()}`}>{method}</div>
-          <h1 className="endpoint-path">{path}</h1>
-          {op.summary && <span className="endpoint-summary">{op.summary}</span>}
+          <div className="endpoint-heading-field">
+            <h1 className="endpoint-path">{path}</h1>
+            <EndpointCopyButton text={path} label="复制接口路径" />
+          </div>
+          {op.summary && <div className="endpoint-heading-field">
+            <span className="endpoint-summary">{op.summary}</span>
+            <EndpointCopyButton text={op.summary} label="复制接口摘要" />
+          </div>}
         </div>
         {op.description && <p className="endpoint-desc">{op.description}</p>}
         <div className="endpoint-meta">
