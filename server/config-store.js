@@ -15,17 +15,20 @@ function snapshot(config) {
 export class ConfigStore {
   #pending = Promise.resolve()
 
-  constructor(file, { replaceFile = rename } = {}) {
+  constructor(file, { replaceFile = rename, onCredentialsGenerated } = {}) {
     this.file = path.resolve(file)
     this.replaceFile = replaceFile
+    this.onCredentialsGenerated = onCredentialsGenerated
   }
 
   async initialize() {
     await mkdir(path.dirname(this.file), { recursive: true })
     let file
+    let created = false
     try {
       file = await open(this.file, 'wx', 0o600)
       await file.writeFile(`${JSON.stringify(createDefaultConfig(), null, 2)}\n`)
+      created = true
     } catch (error) {
       if (error.code !== 'EEXIST') throw error
     } finally {
@@ -33,13 +36,20 @@ export class ConfigStore {
     }
     const stored = JSON.parse(await readFile(this.file, 'utf8'))
     const missingAccount = !Object.hasOwn(stored, 'adminAccount')
+    const missingProxyTimeout = !Object.hasOwn(stored, 'proxyTimeoutMs')
     const hasLegacyServiceFields = (stored.spes ?? stored.specs)?.some(entry => entry && (
       Object.hasOwn(entry, 'baseUrl') || Object.hasOwn(entry, 'swaggerJsonPath')
     ))
-    if (missingAccount || hasLegacyServiceFields) {
+    if (missingAccount || missingProxyTimeout || hasLegacyServiceFields) {
       await this.save({ ...stored, adminAccount: missingAccount ? createAdminAccount() : stored.adminAccount })
     }
-    return this.get()
+    const config = await this.get()
+    if (created) {
+      this.onCredentialsGenerated?.({ adminAccount: config.adminAccount, adminToken: config.adminToken })
+    } else if (missingAccount) {
+      this.onCredentialsGenerated?.({ adminAccount: config.adminAccount })
+    }
+    return config
   }
 
   async get() {

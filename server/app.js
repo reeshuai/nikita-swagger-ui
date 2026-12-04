@@ -63,14 +63,13 @@ function proxyRequest(req, res, target, timeoutMs) {
   req.pipe(upstream)
 }
 
-export function createApp({ config, configFile, store, adminToken = '', staticDir, timeoutMs = 15000, devMiddleware, logger = console } = {}) {
+export function createApp({ config, configFile, store, staticDir, devMiddleware, logger = console } = {}) {
   const app = express()
   app.disable('x-powered-by')
   const getConfig = async () => store ? store.get() : normalizeStoredConfig(config ?? JSON.parse(await readFile(configFile, 'utf8')))
-  const effectiveToken = settings => adminToken || settings.adminToken || ''
   const requireAdmin = async (req, res, next) => {
     const settings = await getConfig()
-    const token = effectiveToken(settings)
+    const token = settings.adminToken || ''
     if (token) {
       const supplied = req.headers.authorization || ''
       const expected = `Basic ${Buffer.from(`${settings.adminAccount}:${token}`, 'utf8').toString('base64')}`
@@ -91,7 +90,7 @@ export function createApp({ config, configFile, store, adminToken = '', staticDi
   })
   app.get(`${AGGREGATOR_PATH}/admin/config`, requireAdmin, async (req, res) => {
     if (!store) return res.status(405).json({ error: 'Configuration editing is unavailable' })
-    res.json({ ...await store.snapshot(), requiresAuth: Boolean(effectiveToken(await getConfig())) })
+    res.json({ ...await store.snapshot(), requiresAuth: Boolean((await getConfig()).adminToken) })
   })
   app.put(`${AGGREGATOR_PATH}/config`, requireAdmin, (req, res, next) => {
     if (!isSameHost(req)) {
@@ -141,7 +140,7 @@ export function createApp({ config, configFile, store, adminToken = '', staticDi
     } else {
       return res.status(404).json({ error: 'Unknown proxy endpoint' })
     }
-    proxyRequest(req, res, target, timeoutMs)
+    proxyRequest(req, res, target, settings.proxyTimeoutMs)
   })
   app.use(AGGREGATOR_PATH, (req, res) => res.status(404).json({ error: 'Unknown aggregator endpoint' }))
   if (devMiddleware) {

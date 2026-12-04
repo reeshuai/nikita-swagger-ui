@@ -10,12 +10,10 @@ const defaultConfigFile = path.join(root, 'data', 'swagger-config.json')
 const configFile = path.resolve(process.env.SWAGGER_CONFIG || defaultConfigFile)
 const port = Number(process.env.PORT || 3000)
 const host = process.env.HOST || '0.0.0.0'
-const timeoutMs = Number(process.env.PROXY_TIMEOUT_MS || 15000)
 const dev = process.argv.includes('--dev')
 
 try {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid PORT')
-  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('Invalid PROXY_TIMEOUT_MS')
   let migratedConfig = false
   if (!process.env.SWAGGER_CONFIG) {
     await mkdir(path.dirname(configFile), { recursive: true })
@@ -27,7 +25,12 @@ try {
       if (!['ENOENT', 'EEXIST'].includes(error.code)) throw error
     }
   }
-  const store = new ConfigStore(configFile)
+  const store = new ConfigStore(configFile, {
+    onCredentialsGenerated: credentials => {
+      console.info('Generated admin credentials:')
+      for (const [name, value] of Object.entries(credentials)) console.info(`${name}: ${value}`)
+    },
+  })
   let config = await store.initialize()
   if (migratedConfig) {
     await store.save(config)
@@ -53,9 +56,7 @@ try {
   }
   const app = createApp({
     store,
-    adminToken: process.env.ADMIN_TOKEN || '',
     staticDir: path.join(root, 'ui/dist'),
-    timeoutMs,
     devMiddleware: vite?.middlewares,
     logger,
   })

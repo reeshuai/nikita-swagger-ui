@@ -1,5 +1,6 @@
 # Auto-normalize line endings
 * text=auto
+*.sh text eol=lf
 
 # Binary files
 *.png binary

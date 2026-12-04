@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { ArrowLeft, Plus, Trash2, Save, RefreshCw, Terminal, CheckCircle2, AlertCircle, List, Code, Moon, Sun, LogIn, LogOut } from 'lucide-react'
-import { AGGREGATOR_PATH, DEFAULT_STYLE_CONFIG, MIN_SIDEBAR_WIDTH, normalizeConfig } from '../../../shared/config.js'
+import { AGGREGATOR_PATH, DEFAULT_PROXY_TIMEOUT_MS, DEFAULT_STYLE_CONFIG, MAX_PROXY_TIMEOUT_MS, MIN_SIDEBAR_WIDTH, normalizeConfig } from '../../../shared/config.js'
 import { readStorage, writeStorage } from '../utils/aggregator'
 import './AdminPage.scss'
 
@@ -216,6 +216,9 @@ function AdminPage() {
             <div className="admin-mode-options" role="radiogroup" aria-label="连接模式">
               {['proxy', 'direct'].map(mode => <label key={mode} className={config.mode === mode ? 'selected' : ''}><input type="radio" name="mode" value={mode} checked={config.mode === mode} disabled={view === 'json'} onChange={() => { setConfig(previous => ({ ...previous, mode })); setMessage(null) }} /><span>{mode === 'proxy' ? '代理模式' : '直连模式'}</span><code>{mode}</code></label>)}
             </div>
+            <label className="admin-width-option"><span>代理超时（毫秒）</span><input aria-label="代理超时（毫秒）" type="number" min="1" max={MAX_PROXY_TIMEOUT_MS} step="1" required disabled={view === 'json'} value={config.proxyTimeoutMs ?? DEFAULT_PROXY_TIMEOUT_MS} onChange={event => {
+              setConfig(previous => ({ ...previous, proxyTimeoutMs: Number(event.target.value) })); setMessage(null)
+            }} /></label>
           </section>
           <section className="admin-appearance-section">
             <h2>界面设置</h2>
