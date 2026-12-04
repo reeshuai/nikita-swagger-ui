@@ -125,6 +125,61 @@ test('switches Swagger 2/3 sources and isolates parameters, headers and tokens',
   expect(errors).toEqual([])
 })
 
+test('refreshes documents without polling configuration and reloads configuration on demand', async ({ page }) => {
+  let configRequests = 0
+  let documentRequests = 0
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (request.method() === 'GET' && path === '/api/aggregator/config') configRequests++
+    if (path === '/api/aggregator/specs/visa-api/document') documentRequests++
+  })
+  await page.clock.install()
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
+  expect(configRequests).toBe(1)
+  expect(documentRequests).toBe(1)
+  await page.clock.fastForward(10000)
+  expect(configRequests).toBe(1)
+  expect(documentRequests).toBe(1)
+
+  for (let index = 0; index < 3; index++) {
+    await page.getByRole('button', { name: '刷新文档', exact: true }).click()
+    await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
+    expect(documentRequests).toBe(index + 2)
+    expect(configRequests).toBe(1)
+    await page.clock.fastForward(10000)
+    expect(documentRequests).toBe(index + 2)
+    expect(configRequests).toBe(1)
+  }
+
+  await page.getByRole('button', { name: '服务设置', exact: true }).click()
+  await page.getByRole('button', { name: '重载配置', exact: true }).click()
+  await expect.poll(() => configRequests).toBe(2)
+  await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
+  await page.clock.fastForward(10000)
+  expect(configRequests).toBe(2)
+  expect(documentRequests).toBe(4)
+})
+
+test('retries a failed initial configuration request without starting a polling loop', async ({ page }) => {
+  let configRequests = 0
+  await page.route(url => url.pathname === '/api/aggregator/config', async route => {
+    configRequests++
+    if (configRequests === 1) await route.fulfill({ status: 503, json: { error: 'Unavailable' } })
+    else await route.continue()
+  })
+  await page.clock.install()
+  await page.goto('/')
+  await expect(page.locator('.main-content .empty-description')).toContainText('配置加载失败')
+  await page.clock.fastForward(10000)
+  expect(configRequests).toBe(1)
+  await page.getByRole('button', { name: '刷新文档', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
+  expect(configRequests).toBe(2)
+  await page.clock.fastForward(10000)
+  expect(configRequests).toBe(2)
+})
+
 test('admin saves change the open workspace immediately and direct mode reaches the upstream', async ({ page, context }) => {
   await page.goto('/')
   await expect(page.locator('.connection-mode')).toHaveText('代理模式')
@@ -527,6 +582,62 @@ test('desktop and mobile layouts fit their viewport with working mobile navigati
   await page.screenshot({ path: 'test-results/mobile-admin.png', fullPage: true })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy()
 })
+
+for (const clipboardMode of ['native', 'unavailable']) {
+  test(`copies complete service addresses with compact buttons across themes and widths (${clipboardMode})`, async ({ page, context, request }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    const longValue = 'long-address-segment'.repeat(12)
+    const service = {
+      ...baseline.spes[0],
+      apiBaseUrl: `${baseline.spes[0].apiBaseUrl}/gateway/${longValue}`,
+      swaggerJsonUrl: `${baseline.spes[0].swaggerJsonUrl}?revision=${longValue}`,
+    }
+    const saved = await request.put('/api/aggregator/config', { data: { ...baseline, spes: [service, ...baseline.spes.slice(1)] } })
+    expect(saved.ok()).toBeTruthy()
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
+    const clipboard = await page.evaluateHandle(() => navigator.clipboard)
+    const readClipboard = () => clipboard.evaluate(value => value.readText())
+    if (clipboardMode === 'unavailable') {
+      await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }))
+    }
+    const addresses = [
+      ['复制接口请求地址', service.apiBaseUrl],
+      ['复制 Swagger JSON 地址', service.swaggerJsonUrl],
+    ]
+    for (const theme of ['dark', 'light']) {
+      if (theme === 'light') await page.getByRole('button', { name: '切换主题', exact: true }).click()
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+      for (const width of [1440, 320]) {
+        await page.setViewportSize({ width, height: 844 })
+        for (const [label, value] of addresses) {
+          const button = page.getByRole('button', { name: label, exact: true })
+          await expect(button).toBeInViewport({ ratio: 1 })
+          await expect(button).toHaveCSS('width', '16px')
+          await expect(button).toHaveCSS('height', '16px')
+          await button.click()
+          await expect.poll(readClipboard).toBe(value)
+          await expect(button).toHaveAttribute('title', '已复制')
+        }
+        expect(await page.locator('.workspace-service').evaluate(element => element.scrollWidth <= element.clientWidth)).toBeTruthy()
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+        await page.screenshot({ path: `test-results/address-copy-${clipboardMode}-${theme}-${width}.png`, fullPage: true })
+      }
+    }
+    await page.getByRole('button', { name: '复制接口路径', exact: true }).click()
+    await expect.poll(readClipboard).toBe('/items/{id}')
+    await page.getByRole('button', { name: '复制接口摘要', exact: true }).click()
+    await expect.poll(readClipboard).toBe('Get visa item')
+    await page.setViewportSize({ width: 1440, height: 844 })
+    await selectService(page, 'product-api')
+    await expect(page.locator('.endpoint-summary')).toHaveText('Get product item')
+    await page.getByRole('button', { name: '复制接口请求地址', exact: true }).click()
+    await expect.poll(readClipboard).toBe(baseline.spes[1].apiBaseUrl)
+    await page.getByRole('button', { name: '复制 Swagger JSON 地址', exact: true }).click()
+    await expect.poll(readClipboard).toBe(baseline.spes[1].swaggerJsonUrl)
+    await clipboard.dispose()
+  })
+}
 
 test('workspace groups service actions and keeps sidebar metadata on one line at narrow widths', async ({ page }) => {
   await page.goto('/')

@@ -7,6 +7,7 @@ import Sidebar from './components/Sidebar'
 import MainContent from './components/MainContent'
 import SettingsModal from './components/SettingsModal'
 import ExportModal from './components/ExportModal'
+import CopyButton from './components/CopyButton'
 import './components/App.scss'
 
 const initialParams = new URLSearchParams(window.location.search)
@@ -71,10 +72,9 @@ function App() {
       }
     }
     loadConfig()
-    const timer = setInterval(loadConfig, 3000)
     const channel = new BroadcastChannel('swagger-aggregator-config')
     channel.onmessage = loadConfig
-    return () => { controller.abort(); clearInterval(timer); channel.close() }
+    return () => { controller.abort(); channel.close() }
   }, [configRevision])
 
   useEffect(() => {
@@ -158,9 +158,11 @@ function App() {
               <div className="workspace-service-addresses">
                 {spec?.apiBaseUrl && <span className="workspace-service-address" title={`接口请求地址：${spec.apiBaseUrl}`} aria-label="接口请求地址">
                   <Server size={12} aria-hidden="true" /><span className="request-server">{spec.apiBaseUrl}</span>
+                  <CopyButton key={spec.apiBaseUrl} text={spec.apiBaseUrl} label="复制接口请求地址" />
                 </span>}
                 <span className="workspace-service-address" title={source ? `Swagger JSON 地址：${source}` : '服务文档聚合'} aria-label="Swagger JSON 地址">
                   <FileJson size={12} aria-hidden="true" /><span className="workspace-service-url">{source || '服务文档聚合'}</span>
+                  {source && <CopyButton key={source} text={source} label="复制 Swagger JSON 地址" />}
                 </span>
               </div>
             </div>
