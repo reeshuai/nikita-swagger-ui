@@ -92,18 +92,16 @@ function Sidebar({ endpoints, selectedEndpoint, onSelectEndpoint, apiInfo, width
         <div className="search-box">
           <Search className="search-icon" />
           <input className="search-input" aria-label="搜索接口" placeholder="搜索路径、名称或标签" value={searchTerm} onChange={event => setSearchTerm(event.target.value)} />
+          {searchTerm && <span className="search-count" title="匹配接口数" aria-live="polite">{filteredEndpoints.length}</span>}
           {searchTerm && <button className="search-clear" aria-label="清空搜索" title="清空搜索" onClick={() => setSearchTerm('')}><X size={14} /></button>}
         </div>
+        {groupNames.length > 0 && <div className="nav-group-actions">
+          <button type="button" aria-label="全部展开" title="全部展开" onClick={() => setAllGroupsCollapsed(false)} disabled={!allGroupsCollapsed}><ChevronsDownUp size={15} /></button>
+          <button type="button" aria-label="全部收起" title="全部收起" onClick={() => setAllGroupsCollapsed(true)} disabled={allGroupsCollapsed}><ChevronsUpDown size={15} /></button>
+        </div>}
       </div>
       <nav className="nav-section" aria-label="接口列表">
         <div className="nav-section-inner">
-          <div className="nav-toolbar">
-            <span className="nav-label">ENDPOINTS <span className="search-count">{filteredEndpoints.length}</span></span>
-            {groupNames.length > 0 && <div className="nav-group-actions">
-              <button type="button" aria-label="全部展开" title="全部展开" onClick={() => setAllGroupsCollapsed(false)} disabled={!allGroupsCollapsed}><ChevronsDownUp size={15} /></button>
-              <button type="button" aria-label="全部收起" title="全部收起" onClick={() => setAllGroupsCollapsed(true)} disabled={allGroupsCollapsed}><ChevronsUpDown size={15} /></button>
-            </div>}
-          </div>
           {loading ? (
             <div className="api-empty-state"><LoaderCircle className="spin" size={22} /><p className="empty-text">加载接口文档…</p></div>
           ) : !hasApiData ? (
@@ -111,7 +109,7 @@ function Sidebar({ endpoints, selectedEndpoint, onSelectEndpoint, apiInfo, width
           ) : !filteredEndpoints.length ? (
             <div className="no-results">{searchTerm ? '没有匹配的接口' : '文档中暂无接口'}</div>
           ) : Object.entries(groupedEndpoints).map(([group, entries]) => (
-            <div key={group} className="nav-group">
+            <div key={group} className={`nav-group${entries.some(endpoint => `${endpoint.method} ${endpoint.path}` === selectedEndpoint) ? ' has-active-endpoint' : ''}`}>
               <button type="button" className="nav-group-heading" aria-expanded={!collapsedGroups.has(group)} onClick={() => toggleGroup(group)}>
                 <span className="group-label" title={group} style={configuredTextStyle(styles, 'group-label', theme)}>{group}</span>
                 {tagDescriptions.get(group) && <span className="tag-description" title={tagDescriptions.get(group)} style={configuredTextStyle(styles, 'tag-description', theme)}>{tagDescriptions.get(group)}</span>}
