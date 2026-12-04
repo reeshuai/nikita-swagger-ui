@@ -74,10 +74,6 @@ export function httpUrl(value, label) {
   return url
 }
 
-export function swaggerDocumentUrl({ baseUrl, swaggerJsonPath }) {
-  return new URL(`${baseUrl.replace(/\/+$/, '')}/${swaggerJsonPath.replace(/^\/+/, '')}`).href
-}
-
 export function normalizeConfig(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new Error('Configuration must be an object')
@@ -111,25 +107,12 @@ export function normalizeConfig(input) {
     }
     if (ids.has(id)) throw new Error(`Duplicate service id: ${id}`)
     ids.add(id)
-    const base = httpUrl(entry.baseUrl, `${id}.baseUrl`)
-    if (base.search) throw new Error(`${id}.baseUrl must not contain a query`)
-    const baseUrl = base.href.replace(/\/+$/, '')
-    const swaggerJsonPath = typeof entry.swaggerJsonPath === 'string' ? entry.swaggerJsonPath.trim() : ''
-    if (!swaggerJsonPath || /^[a-z][a-z\d+.-]*:|^\/\//i.test(swaggerJsonPath) || /[\\#]/.test(swaggerJsonPath)) {
-      throw new Error(`${id}.swaggerJsonPath must be a path without an origin or fragment`)
-    }
-    let pathname
-    try {
-      pathname = decodeURIComponent(swaggerJsonPath.split('?')[0])
-    } catch {
-      throw new Error(`${id}.swaggerJsonPath contains invalid URL encoding`)
-    }
-    if (!pathname.replace(/^\/+/, '') || /[\\]/.test(pathname) || pathname.split('/').some(part => part === '.' || part === '..')) {
-      throw new Error(`${id}.swaggerJsonPath must not be empty or contain traversal segments`)
-    }
+    const base = httpUrl(entry.apiBaseUrl, `${id}.apiBaseUrl`)
+    if (base.search) throw new Error(`${id}.apiBaseUrl must not contain a query`)
+    const apiBaseUrl = base.href.replace(/\/+$/, '')
+    const swaggerJsonUrl = httpUrl(entry.swaggerJsonUrl, `${id}.swaggerJsonUrl`).href
     const name = typeof entry.name === 'string' && entry.name.trim() ? entry.name.trim() : id
-    const result = { id, name, baseUrl, swaggerJsonPath: `/${swaggerJsonPath.replace(/^\/+/, '')}` }
-    return result
+    return { id, name, apiBaseUrl, swaggerJsonUrl }
   })
   const styles = normalizeStyles(input.styles)
   return { mode, isShowLogo, sidebarMaxWidth: `${widthInPixels}px`, logDirectory: logDirectory.trim(), logRetentionDays, styles, spes }

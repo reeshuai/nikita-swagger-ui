@@ -69,8 +69,8 @@ function MainContent({ operation, apiData, spec, mode, styles, storageScope, the
     return groups
   }, Object.create(null)), [resolvedParameters])
   const { paramValues, requestBody, setRequestBody, updateParamValue } = useEndpointParams(method, path, requestBodyExample, storageScope)
-  const baseUrl = spec?.baseUrl || ''
-  const { loading, responseData, sendRequest } = useApiRequest({ authToken, spec, mode, baseUrl })
+  const apiBaseUrl = spec?.apiBaseUrl || ''
+  const { loading, responseData, sendRequest } = useApiRequest({ authToken, spec, mode, apiBaseUrl })
   const handleSendRequest = () => {
     const errors = validateRequiredParams(paramValues, resolvedParameters, requestBody, requestBodySchema, multipartSchema, op)
     setValidationError(errors.length ? errors.join('\n') : null)
@@ -115,14 +115,14 @@ function MainContent({ operation, apiData, spec, mode, styles, storageScope, the
         </div>
         {op.description && <p className="endpoint-desc">{op.description}</p>}
         <div className="endpoint-meta">
-          <span className="meta-label">server:</span><span className="meta-value request-server" title={baseUrl}>{baseUrl}</span>
+          <span className="meta-label">server:</span><span className="meta-value request-server" title={apiBaseUrl}>{apiBaseUrl}</span>
         </div>
       </div>
       <div className="content-body-split">
         <DocPanel op={op} styles={styles} theme={theme} groupedParams={groupedParams} requestBodySchema={requestBodySchema} multipartSchema={multipartSchema}
           isMultipartRequest={isMultipartRequest} responses={responses} collapsedSections={collapsedSections}
           onToggleSection={section => setCollapsedSections(previous => ({ ...previous, [section]: !previous[section] }))} />
-        <TryItPanel method={method} path={path} op={op} baseUrl={baseUrl} requestBodySchema={requestBodySchema}
+        <TryItPanel method={method} path={path} op={op} apiBaseUrl={apiBaseUrl} requestBodySchema={requestBodySchema}
           multipartSchema={multipartSchema} isMultipartRequest={isMultipartRequest} requestBody={requestBody} onRequestBodyChange={setRequestBody}
           groupedParams={groupedParams} paramValues={paramValues} onParamChange={updateParamValue} authToken={authToken} styles={styles} theme={theme}
           loading={loading} responseData={responseData} onSendRequest={handleSendRequest} onCopyResponse={handleCopyResponse}

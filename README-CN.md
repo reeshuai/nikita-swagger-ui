@@ -30,7 +30,7 @@ Node.js 会在同一个端口提供前端、管理 API 和上游代理服务。
 
 ## 配置
 
-默认配置文件为 `data/swagger-config.json`。文件不存在时，服务会创建包含示例服务的配置，并生成随机管理账号和口令。启动时会为缺少账号的旧配置补充账号，同时移除服务中已废弃的 `apiBaseUrl` 字段，其余受支持的配置保持不变。符合条件时，首次启动会将项目根目录中的旧版 `swagger-config.json` 复制到 `data/`。
+默认配置文件为 `data/swagger-config.json`。文件不存在时，服务会创建包含示例服务的配置，并生成随机管理账号和口令。启动时会为缺少账号的旧配置补充账号，将旧服务的 `baseUrl` 迁移为 `apiBaseUrl`，并将原 `baseUrl + swaggerJsonPath` 拼接为完整的 `swaggerJsonUrl`；已有 `apiBaseUrl` 覆盖地址会保留。其余受支持的配置和登录凭据保持不变。符合条件时，首次启动会将项目根目录中的旧版 `swagger-config.json` 复制到 `data/`。
 
 可以通过 `SWAGGER_CONFIG` 指定其他配置文件：
 
@@ -54,16 +54,17 @@ npm start
     {
       "id": "orders",
       "name": "订单 API",
-      "baseUrl": "https://api.example.com/gateway",
-      "swaggerJsonPath": "/swagger/v1/swagger.json"
+      "apiBaseUrl": "https://api.example.com/gateway",
+      "swaggerJsonUrl": "https://docs.example.com/swagger/v1/swagger.json"
     }
   ]
 }
 ```
 
 - `mode`：连接模式，可选 `proxy` 或 `direct`，默认 `proxy`。
-- `spes`：服务列表，也接受 `specs` 作为别名。每个服务需要唯一的 `id`、显示名称 `name`、绝对 HTTP(S) 地址 `baseUrl` 和 `swaggerJsonPath`。文档路径会拼接到基础地址之后，并保留基础地址中的路径前缀；文档路径可带查询参数。
-- `baseUrl`：文档读取和接口调试共用的唯一基础地址。例如 `https://api.example.com/gateway` 配合 `/swagger.json` 会读取 `/gateway/swagger.json`；调试 `/orders` 时请求 `/gateway/orders`。OpenAPI 的 `servers` 和 Swagger 2.0 的 host/basePath 均不会覆盖此配置。
+- `spes`：服务列表，也接受 `specs` 作为别名。每个服务需要唯一的 `id`、显示名称 `name`、`apiBaseUrl` 和 `swaggerJsonUrl`。
+- `apiBaseUrl`：发送接口调试请求的绝对 HTTP(S) 服务器地址，可包含路径前缀。例如 `https://api.example.com/gateway` 调试 `/orders` 时会请求 `/gateway/orders`。不允许查询参数、账号密码或片段。OpenAPI 的 `servers` 和 Swagger 2.0 的 host/basePath 均不会覆盖此配置。
+- `swaggerJsonUrl`：访问 Swagger / OpenAPI JSON 文档的完整 HTTP(S) 地址，可带查询参数，也可与 `apiBaseUrl` 使用不同的服务器或路径。文档读取直接使用此地址，不再拼接其他地址；不允许账号密码或片段。
 - `isShowLogo`：是否显示文档侧栏中的 Logo 行，默认 `false`。
 - `sidebarMaxWidth`：可拖动侧栏的最大宽度，默认 `"600px"`，最小为 `260px`。
 - `styles`：导航标签、路径、摘要、Tag、参数和响应等界面文字样式。颜色支持单个 CSS 色值，也支持分别设置 `dark` 和 `light` 主题颜色。管理页提供颜色选择器、字号设置和恢复默认值操作。
@@ -79,7 +80,7 @@ npm start
 - `proxy`：由 Node.js 服务获取 API 文档并转发调试请求。运行 Node.js 的主机或容器必须能够访问上游服务。
 - `direct`：由用户浏览器直接访问上游服务；上游地址必须能从浏览器访问，并允许跨域请求。
 
-两种模式均使用配置中的 `baseUrl` 发送调试请求。Swagger 2.0 文档会升级为 OpenAPI 3.0。代理模式只允许访问该服务 `baseUrl` 所在的源站。
+两种模式均通过 `swaggerJsonUrl` 读取文档、通过 `apiBaseUrl` 发送接口调试请求。Swagger 2.0 文档会升级为 OpenAPI 3.0。代理模式的接口请求只允许访问该服务 `apiBaseUrl` 所在的源站；文档服务器仅通过配置的文档地址读取。
 
 Token 和调试参数保存在当前浏览器中，并按服务和文档隔离。
 

@@ -112,7 +112,7 @@ test('switches Swagger 2/3 sources and isolates parameters, headers and tokens',
   await page.getByRole('button', { name: 'send request', exact: true }).click()
   await expect(page.locator('.response-display')).toContainText('/items/product-id')
   await expect(page.locator('.response-display')).not.toContainText('visa-token')
-  await expect(page.locator('.code-box')).toContainText(`${baseline.spes[1].baseUrl}/items/product-id`)
+  await expect(page.locator('.code-box')).toContainText(`${baseline.spes[1].apiBaseUrl}/items/product-id`)
   await selectService(page, 'visa-api')
   await expect(page.getByRole('textbox', { name: 'path id', exact: true })).toHaveValue('visa-id')
   await expect(page.getByRole('textbox', { name: 'query q', exact: true })).toHaveValue('visa query')
@@ -127,12 +127,12 @@ test('admin saves change the open workspace immediately and direct mode reaches 
   const admin = await context.newPage()
   await admin.goto('/admin')
   await expect(admin.getByRole('heading', { name: '配置管理' })).toBeVisible()
-  await expect(admin.getByLabel('API 基础地址 1', { exact: true })).toHaveCount(0)
+  await expect(admin.getByLabel('服务基础地址 1', { exact: true })).toHaveCount(0)
   const serviceFields = [
     admin.getByLabel('服务 ID 1', { exact: true }),
     admin.getByLabel('显示名称 1', { exact: true }),
-    admin.getByLabel('服务基础地址 1', { exact: true }),
-    admin.getByLabel('Swagger JSON 路径 1', { exact: true }),
+    admin.getByLabel('接口请求地址 1', { exact: true }),
+    admin.getByLabel('Swagger JSON 地址 1', { exact: true }),
   ]
   const fieldBoxes = await Promise.all(serviceFields.map(field => field.boundingBox()))
   expect(fieldBoxes.every(box => Math.abs(box.y - fieldBoxes[0].y) < 2)).toBeTruthy()
@@ -143,7 +143,8 @@ test('admin saves change the open workspace immediately and direct mode reaches 
   await expect(page.locator('.workspace-service-name')).toHaveText('Updated visa service')
   await expect(page.locator('.connection-mode')).toHaveText('直连模式')
   await page.getByRole('textbox', { name: 'path id', exact: true }).fill('direct-id')
-  const target = new URL(baseline.spes[0].baseUrl).origin
+  const target = new URL(baseline.spes[0].apiBaseUrl).origin
+  expect(new URL(baseline.spes[0].swaggerJsonUrl).origin).not.toBe(target)
   const request = page.waitForRequest(`${target}/items/direct-id`)
   await page.getByRole('button', { name: 'send request', exact: true }).click()
   await request
@@ -172,47 +173,47 @@ test('admin JSON validation and optimistic concurrency protect the saved configu
   await expect(page.getByRole('link', { name: '配置管理' }).first()).toBeVisible()
 })
 
-test('admin edits base URL and Swagger path with a shared prefix in proxy and direct modes', async ({ page, context }) => {
+test('admin edits independent API and complete Swagger URLs in proxy and direct modes', async ({ page, context }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
   const admin = await context.newPage()
   await admin.goto('/admin')
-  const baseUrl = `${baseline.spes[0].baseUrl}/gateway`
-  const swaggerJsonPath = '/visa/swagger.json?revision=2'
-  const source = `${baseUrl}${swaggerJsonPath}`
-  await admin.getByLabel('服务基础地址 1', { exact: true }).fill(`${baseUrl}/`)
-  await admin.getByLabel('Swagger JSON 路径 1', { exact: true }).fill(swaggerJsonPath)
+  const apiBaseUrl = `${baseline.spes[0].apiBaseUrl}/gateway`
+  const swaggerJsonUrl = `${new URL(baseline.spes[0].swaggerJsonUrl).origin}/documents/swagger.json?revision=2`
+  await admin.getByLabel('接口请求地址 1', { exact: true }).fill(`${apiBaseUrl}/`)
+  await admin.getByLabel('Swagger JSON 地址 1', { exact: true }).fill(swaggerJsonUrl)
   const proxied = page.waitForRequest(request => {
     const url = new URL(request.url())
-    return url.pathname.endsWith('/document') && url.searchParams.get('source') === source
+    return url.pathname.endsWith('/document') && url.searchParams.get('source') === swaggerJsonUrl
   })
   await admin.getByRole('button', { name: '保存配置' }).click()
   await expect(admin.getByRole('status')).toHaveText('配置已保存并生效')
   await proxied
-  await expect(page.locator('.workspace-service-url')).toHaveText(source)
+  await expect(page.locator('.workspace-service-url')).toHaveText(swaggerJsonUrl)
   await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
-  await expect(page.locator('.request-server')).toHaveText(baseUrl)
+  await expect(page.locator('.request-server')).toHaveText(apiBaseUrl)
   await page.getByRole('textbox', { name: 'path id', exact: true }).fill('prefix-id')
   await page.getByRole('button', { name: 'send request', exact: true }).click()
   await expect(page.locator('.response-display')).toContainText('/gateway/items/prefix-id')
-  const direct = page.waitForRequest(source)
+  const direct = page.waitForRequest(swaggerJsonUrl)
   await admin.getByRole('radio', { name: '直连模式 direct' }).check()
   await admin.getByRole('button', { name: '保存配置' }).click()
   await direct
   await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
-  await expect(page.locator('.request-server')).toHaveText(baseUrl)
-  const directRequest = page.waitForRequest(`${baseUrl}/items/prefix-id`)
+  await expect(page.locator('.request-server')).toHaveText(apiBaseUrl)
+  const directRequest = page.waitForRequest(`${apiBaseUrl}/items/prefix-id`)
   await page.getByRole('button', { name: 'send request', exact: true }).click()
   await directRequest
   await expect(page.locator('.response-display')).toContainText('/gateway/items/prefix-id')
   await admin.reload()
-  await expect(admin.getByLabel('服务基础地址 1', { exact: true })).toHaveValue(baseUrl)
-  await expect(admin.getByLabel('Swagger JSON 路径 1', { exact: true })).toHaveValue(swaggerJsonPath)
+  await expect(admin.getByLabel('接口请求地址 1', { exact: true })).toHaveValue(apiBaseUrl)
+  await expect(admin.getByLabel('Swagger JSON 地址 1', { exact: true })).toHaveValue(swaggerJsonUrl)
   await admin.getByRole('tab', { name: 'JSON', exact: true }).click()
   const saved = JSON.parse(await admin.getByLabel('JSON 配置').inputValue())
-  expect(saved.spes[0]).toMatchObject({ baseUrl, swaggerJsonPath })
+  expect(saved.spes[0]).toMatchObject({ apiBaseUrl, swaggerJsonUrl })
   expect(saved.spes[0]).not.toHaveProperty('url')
-  expect(saved.spes[0]).not.toHaveProperty('apiBaseUrl')
+  expect(saved.spes[0]).not.toHaveProperty('baseUrl')
+  expect(saved.spes[0]).not.toHaveProperty('swaggerJsonPath')
 })
 
 test('logo visibility and sidebar drag limits follow live configuration and saved width', async ({ page, context }) => {

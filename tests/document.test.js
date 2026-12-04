@@ -4,7 +4,7 @@ import { normalizeDocument } from '../ui/src/utils/document.js'
 import { parseEndpoints, documentUrl, proxyUrl } from '../ui/src/utils/aggregator.js'
 import { buildRequestUrl, buildRequestHeaders, formEntries } from '../ui/src/utils/request.js'
 
-const spec = { id: 'one', baseUrl: 'https://api.example.com', swaggerJsonPath: '/swagger/v1/swagger.json' }
+const spec = { id: 'one', apiBaseUrl: 'https://api.example.com', swaggerJsonUrl: 'https://docs.example.com/swagger/v1/swagger.json' }
 
 test('upgrades Swagger 2.0 definitions, inherited parameters, body and response schemas', () => {
   const document = normalizeDocument({
@@ -68,7 +68,7 @@ test('encodes path and query values, retains false and zero, and sends entered h
 })
 
 test('routes proxy/direct URLs and keeps the full target query inside the proxy parameter', () => {
-  const source = 'https://api.example.com/swagger/v1/swagger.json'
+  const source = 'https://docs.example.com/swagger/v1/swagger.json'
   assert.equal(documentUrl(spec, 'direct'), source)
   assert.equal(new URL(documentUrl(spec, 'proxy'), 'http://localhost').searchParams.get('source'), source)
   const target = 'https://api.example.com/items?q=a&b=c'

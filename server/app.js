@@ -3,7 +3,7 @@ import http from 'node:http'
 import https from 'node:https'
 import { readFile } from 'node:fs/promises'
 import { createHash, timingSafeEqual } from 'node:crypto'
-import { AGGREGATOR_PATH, httpUrl, normalizeConfig, swaggerDocumentUrl } from '../shared/config.js'
+import { AGGREGATOR_PATH, httpUrl, normalizeConfig } from '../shared/config.js'
 import { normalizeStoredConfig } from './config.js'
 
 const HOP_HEADERS = [
@@ -124,7 +124,7 @@ export function createApp({ config, configFile, store, adminToken = '', staticDi
     const suffix = new URL(req.url, 'http://localhost')
     let target
     if (suffix.pathname === '/document' && ['GET', 'HEAD'].includes(req.method)) {
-      const source = swaggerDocumentUrl(spec)
+      const source = spec.swaggerJsonUrl
       if (suffix.searchParams.has('source') && suffix.searchParams.get('source') !== source) {
         return res.status(409).json({ error: 'Service configuration changed; reload the service list' })
       }
@@ -132,7 +132,7 @@ export function createApp({ config, configFile, store, adminToken = '', staticDi
     } else if (suffix.pathname === '/request') {
       try {
         target = httpUrl(suffix.searchParams.get('url'), 'Request URL')
-        if (target.origin !== new URL(spec.baseUrl).origin) {
+        if (target.origin !== new URL(spec.apiBaseUrl).origin) {
           return res.status(403).json({ error: 'Request origin is not registered for this service' })
         }
       } catch (error) {

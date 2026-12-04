@@ -17,6 +17,8 @@ export function createDefaultConfig() {
     spes: [
       ['product-api', '产品服务-product-api', '192.168.0.1:8000'],
       ['order-api', '订单服务-order-api', '192.168.0.1:8001'],
-    ].map(([id, name, host]) => ({ id, name, baseUrl: `http://${host}`, swaggerJsonPath: '/swagger/v1/swagger.json' })),
+    ].map(([id, name, host]) => ({
+      id, name, apiBaseUrl: `http://${host}`, swaggerJsonUrl: `http://${host}/swagger/v1/swagger.json`,
+    })),
   }
 }

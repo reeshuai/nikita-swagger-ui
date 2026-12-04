@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
 import { X, RefreshCw, Save } from 'lucide-react'
-import { swaggerDocumentUrl } from '../../../shared/config.js'
 import './SettingsModal.scss'
 
 function SettingsModal({ isOpen, onClose, token, onSaveToken, spec, mode, onReloadConfig }) {
@@ -21,8 +20,8 @@ function SettingsModal({ isOpen, onClose, token, onSaveToken, spec, mode, onRelo
           <dl className="settings-service-details">
             <dt>当前服务</dt><dd>{spec?.name || '暂无服务'}</dd>
             <dt>连接模式</dt><dd>{mode === 'proxy' ? '代理模式' : '直连模式'}</dd>
-            <dt>服务基础地址</dt><dd>{spec?.baseUrl || '—'}</dd>
-            <dt>文档地址</dt><dd>{spec ? swaggerDocumentUrl(spec) : '—'}</dd>
+            <dt>接口请求地址</dt><dd>{spec?.apiBaseUrl || '—'}</dd>
+            <dt>Swagger JSON 地址</dt><dd>{spec?.swaggerJsonUrl || '—'}</dd>
           </dl>
           <div className="setting-item">
             <label className="setting-label" htmlFor="auth-token">Bearer Token</label>
