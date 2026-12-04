@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { buildRequestUrl, buildRequestHeaders, formEntries, requestContentType } from '../utils/request'
 import { proxyUrl } from '../utils/aggregator'
+import { prepareResponse } from '../utils/response'
 
 export function useApiRequest({ authToken, spec, mode, apiBaseUrl } = {}) {
   const [loading, setLoading] = useState(false)
@@ -32,11 +33,10 @@ export function useApiRequest({ authToken, spec, mode, apiBaseUrl } = {}) {
       const target = buildRequestUrl(apiBaseUrl, path, groupedParams, paramValues)
       const response = await fetch(proxyUrl(spec, mode, target), options)
       const text = await response.text()
-      let data = text
-      if (text && response.headers.get('content-type')?.includes('json')) {
-        try { data = JSON.parse(text) } catch { /* Preserve a malformed upstream response for inspection. */ }
-      }
-      if (!controller.signal.aborted) setResponseData({ status: response.status, statusText: response.statusText, data })
+      if (!controller.signal.aborted) setResponseData({
+        status: response.status, statusText: response.statusText,
+        ...prepareResponse(text, response.headers.get('content-type') || ''),
+      })
     } catch (error) {
       if (!controller.signal.aborted || controller.signal.reason?.name === 'TimeoutError') {
         setResponseData({ error: true, message: controller.signal.reason?.name === 'TimeoutError' ? '请求超时' : error.message })

@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useMemo } from 'react'
+import React, { useEffect, useRef } from 'react'
+import { Download } from 'lucide-react'
 import hljs from 'highlight.js/lib/core'
 import json from 'highlight.js/lib/languages/json'
 import './ResponseDisplay.scss'
@@ -12,21 +13,23 @@ hljs.registerLanguage('json', json)
 function ResponseDisplay({ responseData, onCopy, copySuccess }) {
   const codeRef = useRef(null)
 
-  // Memoize formatted JSON to avoid recalculation
-  const formattedJson = useMemo(() => {
-    if (!responseData || responseData.error) return null
-    return JSON.stringify(responseData.data, null, 2)
+  useEffect(() => {
+    const code = codeRef.current
+    if (!code || !responseData || responseData.error) return
+    code.textContent = responseData.preview
+    code.removeAttribute('data-highlighted')
+    code.className = responseData.highlight ? 'language-json' : 'language-plaintext'
+    if (responseData.highlight) hljs.highlightElement(code)
   }, [responseData])
 
-  // Apply syntax highlighting when response changes
-  useEffect(() => {
-    if (codeRef.current && formattedJson) {
-      codeRef.current.textContent = formattedJson
-      codeRef.current.removeAttribute('data-highlighted')
-      codeRef.current.className = 'language-json'
-      hljs.highlightElement(codeRef.current)
-    }
-  }, [formattedJson])
+  const downloadResponse = () => {
+    const url = URL.createObjectURL(new Blob([responseData.text], { type: responseData.contentType || 'text/plain;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = /(?:\/|\+)json(?:\s*;|$)/i.test(responseData.contentType) ? 'response.json' : 'response.txt'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
 
   // Always render the container to prevent layout shift
   return (
@@ -46,7 +49,8 @@ function ResponseDisplay({ responseData, onCopy, copySuccess }) {
             <span className="status-badge">waiting</span>
           )}
         </div>
-        {/* Always render copy button to prevent layout shift */}
+        <div className="response-actions">
+        {responseData?.truncated && <button type="button" className="response-download" aria-label="下载完整响应" title="下载完整响应" onClick={downloadResponse}><Download size={13} /></button>}
         <button
           className="copy-btn"
           onClick={onCopy}
@@ -55,9 +59,11 @@ function ResponseDisplay({ responseData, onCopy, copySuccess }) {
         >
           {copySuccess ? 'copied!' : 'copy'}
         </button>
+        </div>
       </div>
+      {responseData?.truncated && <div className="response-preview-notice" role="status">仅预览部分响应，可复制或下载完整内容。</div>}
       <div className="response-display-box">
-        <pre className="code-block">
+        <pre className={`code-block${responseData?.truncated ? ' response-preview' : ''}`}>
           {responseData ? (
             responseData.error ? (
               responseData.message
