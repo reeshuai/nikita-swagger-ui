@@ -1,7 +1,9 @@
 import React from 'react'
 import SchemaViewer from './SchemaViewer'
+import SchemaCopyActions from './SchemaCopyActions'
 import ChevronDownIcon from '../icons/ChevronDownIcon'
 import { configuredTextStyle } from '../../utils/configuredStyle'
+import { parametersExportSchema } from '../../utils/schemaExport'
 import './DocPanel.scss'
 
 /**
@@ -24,6 +26,7 @@ function DocPanel({
   op,
   styles,
   theme,
+  resolveRef,
   groupedParams,
   requestBodySchema,
   multipartSchema,
@@ -43,6 +46,7 @@ function DocPanel({
             style={{ cursor: 'pointer' }}
           >
             <span className="params-title" style={configuredTextStyle(styles, 'parameters', theme)}>parameters</span>
+            <SchemaCopyActions schema={parametersExportSchema(groupedParams)} name="RequestParameters" resolveRef={resolveRef} />
             <ChevronDownIcon
               className={`toggle-icon ${collapsedSections.parameters ? 'collapsed' : ''}`}
             />
@@ -100,6 +104,7 @@ function DocPanel({
             style={{ cursor: 'pointer' }}
           >
             <span className="params-title">request body</span>
+            <SchemaCopyActions schema={{ ...requestBodySchema, description: op.requestBody?.description || requestBodySchema.description }} name="RequestBody" resolveRef={resolveRef} />
             <ChevronDownIcon
               className={`toggle-icon ${collapsedSections.requestBody ? 'collapsed' : ''}`}
             />
@@ -127,6 +132,7 @@ function DocPanel({
           >
             <span className="params-title">request body</span>
             <span className="content-type-badge">multipart/form-data</span>
+            <SchemaCopyActions schema={{ ...multipartSchema, description: op.requestBody?.description || multipartSchema.description }} name="RequestBody" resolveRef={resolveRef} />
             <ChevronDownIcon
               className={`toggle-icon ${collapsedSections.requestBody ? 'collapsed' : ''}`}
             />
@@ -178,6 +184,7 @@ function DocPanel({
                   {response.statusCode}
                 </span>
                 <span className="response-desc">{response.description}</span>
+                <SchemaCopyActions schema={response.schema} name={`Response${response.statusCode}`} resolveRef={resolveRef} />
                 <ChevronDownIcon
                   className={`toggle-icon ${collapsedSections[`response_${response.statusCode}`] ? 'collapsed' : ''}`}
                 />

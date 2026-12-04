@@ -383,6 +383,67 @@ test('failed and slow services do not block switching or overwrite a newer docum
   await expect(page.locator('.workspace-service-name')).toHaveText('10040-产品服务-product-api')
 })
 
+test('copies annotated JSONC and TypeScript from request and response schemas without toggling sections', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.route(url => url.pathname.endsWith('/specs/visa-api/document'), async route => {
+    const response = await route.fetch()
+    const document = await response.json()
+    const operation = document.paths['/items/{id}'].get
+    operation.requestBody = { content: { 'application/json': { schema: {
+      type: 'object', required: ['name'], properties: {
+        name: { type: 'string', description: 'Customer name', example: 'Alice' },
+        items: { type: 'array', description: 'Order items', items: {
+          type: 'object', properties: { count: { type: 'integer', description: 'Item quantity' } },
+        } },
+      },
+    } } } }
+    document.components.schemas.Item.properties.id.description = 'Resource identifier'
+    operation.responses[204] = { description: 'No content' }
+    await route.fulfill({ response, json: document })
+  })
+  await page.goto('/')
+  const headers = page.locator('.doc-panel .params-header')
+  const request = headers.filter({ hasText: 'request body' })
+  const response = headers.filter({ hasText: /responses\s*200/ })
+  const copyJson = header => header.getByRole('button', { name: '复制 JSON（含类型和描述注释）', exact: true })
+  const copyTs = header => header.getByRole('button', { name: '复制 TS 接口（含描述注释）', exact: true })
+  await copyJson(request).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('// string - Customer name')
+  let text = await page.evaluate(() => navigator.clipboard.readText())
+  expect(text).toContain('"name": "Alice"')
+  expect(text).toContain('// integer - Item quantity')
+  await expect(page.locator('.doc-panel').getByText('Customer name', { exact: true })).toBeVisible()
+  await copyTs(request).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('export interface RequestBody')
+  text = await page.evaluate(() => navigator.clipboard.readText())
+  expect(text).toMatch(/\/\/ Customer name\r?\n  name: string;/)
+  expect(text).toContain('items?: Array<{')
+  await copyJson(response).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('// string - Resource identifier')
+  await copyTs(response).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('export interface Response200')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('// Resource identifier')
+  await copyTs(headers.filter({ hasText: 'parameters' })).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('export interface RequestParameters')
+  const empty = headers.filter({ hasText: /responses\s*204/ })
+  await expect(copyJson(empty)).toBeDisabled()
+  await expect(copyTs(empty)).toBeDisabled()
+  await request.click()
+  await expect(page.locator('.doc-panel').getByText('Customer name', { exact: true })).toBeHidden()
+  await copyJson(request).click()
+  await expect(page.locator('.doc-panel').getByText('Customer name', { exact: true })).toBeHidden()
+  await expect(copyJson(request)).toHaveAttribute('title', '已复制')
+  await page.setViewportSize({ width: 320, height: 844 })
+  for (const button of await page.locator('.doc-panel .schema-copy-button').all()) {
+    await expect(button).toBeVisible()
+    const box = await button.boundingBox()
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(320)
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+  await page.screenshot({ path: 'test-results/schema-copy-mobile.png', fullPage: true })
+})
+
 test('uploads files and exports only HTTP operations', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: /POST.*\/upload/ }).click()

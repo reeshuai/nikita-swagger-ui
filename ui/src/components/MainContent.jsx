@@ -65,7 +65,7 @@ function MainContent({ operation, apiData, spec, mode, styles, storageScope, the
   const [collapsedSections, setCollapsedSections] = useState({ parameters: false, requestBody: false })
   const [responseCopySuccess, setResponseCopySuccess] = useState(false)
   const [validationError, setValidationError] = useState(null)
-  const { resolveSchema, getSchemaExample } = useSchemaResolver(apiData)
+  const { resolveSchema, resolveRef, getSchemaExample } = useSchemaResolver(apiData)
   const { method, path, operation: op } = operation || {}
   const contentType = requestContentType(op)
   const requestBodySchema = useMemo(() => {
@@ -143,7 +143,7 @@ function MainContent({ operation, apiData, spec, mode, styles, storageScope, the
         {op.description && <p className="endpoint-desc">{op.description}</p>}
       </div>
       <div className={`content-body-split${!enableTryPanel || isTryPanelCollapsed ? ' try-panel-collapsed' : ''}`}>
-        <DocPanel op={op} styles={styles} theme={theme} groupedParams={groupedParams} requestBodySchema={requestBodySchema} multipartSchema={multipartSchema}
+        <DocPanel op={op} styles={styles} theme={theme} resolveRef={resolveRef} groupedParams={groupedParams} requestBodySchema={requestBodySchema} multipartSchema={multipartSchema}
           isMultipartRequest={isMultipartRequest} responses={responses} collapsedSections={collapsedSections}
           onToggleSection={section => setCollapsedSections(previous => ({ ...previous, [section]: !previous[section] }))} />
         {enableTryPanel && <TryItPanel isCollapsed={isTryPanelCollapsed} method={method} path={path} op={op} apiBaseUrl={apiBaseUrl} requestBodySchema={requestBodySchema}
