@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { Terminal, Server, ChevronDown, Search, X, LoaderCircle, RefreshCw, AlertCircle, ChevronsDownUp, ChevronsUpDown, Copy, Check } from 'lucide-react'
 import { configuredTextStyle } from '../utils/configuredStyle'
+import { copyText } from '../utils/clipboard'
 import './Sidebar.scss'
 
 function Sidebar({ endpoints, selectedEndpoint, onSelectEndpoint, apiInfo, width, isShowLogo, specs, selectedSpec, onSelectSpec, loading, configLoading, hasApiData, error, onRetry, tags = [], styles, theme }) {
@@ -30,7 +31,7 @@ function Sidebar({ endpoints, selectedEndpoint, onSelectEndpoint, apiInfo, width
   }, [copiedPath])
   const copyPath = async path => {
     try {
-      await navigator.clipboard.writeText(path)
+      await copyText(path)
       setCopiedPath(path)
     } catch {
       setCopiedPath('')

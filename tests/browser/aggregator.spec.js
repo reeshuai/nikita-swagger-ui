@@ -383,9 +383,11 @@ test('failed and slow services do not block switching or overwrite a newer docum
   await expect(page.locator('.workspace-service-name')).toHaveText('10040-产品服务-product-api')
 })
 
-test('copies annotated JSONC and TypeScript from request and response schemas without toggling sections', async ({ page, context }) => {
+async function checkSchemaCopies({ page, context, request: api }, mode, clipboardMode) {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
-  await page.route(url => url.pathname.endsWith('/specs/visa-api/document'), async route => {
+  const saved = await api.put('/api/aggregator/config', { data: { ...baseline, mode } })
+  expect(saved.ok()).toBeTruthy()
+  await page.route(url => url.pathname.endsWith('/specs/visa-api/document') || url.pathname === '/visa/swagger.json', async route => {
     const response = await route.fetch()
     const document = await response.json()
     const operation = document.paths['/items/{id}'].get
@@ -402,29 +404,43 @@ test('copies annotated JSONC and TypeScript from request and response schemas wi
     await route.fulfill({ response, json: document })
   })
   await page.goto('/')
+  await expect(page.locator('.connection-mode')).toHaveText(mode === 'direct' ? '直连模式' : '代理模式')
+  const clipboard = await page.evaluateHandle(() => navigator.clipboard)
+  const readClipboard = () => clipboard.evaluate(value => value.readText())
+  if (clipboardMode !== 'native') {
+    await page.evaluate(mode => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: mode === 'unavailable' ? undefined : {
+          writeText: () => Promise.reject(new DOMException('Clipboard permission denied', 'NotAllowedError')),
+        },
+      })
+    }, clipboardMode)
+  }
   const headers = page.locator('.doc-panel .params-header')
   const request = headers.filter({ hasText: 'request body' })
   const response = headers.filter({ hasText: /responses\s*200/ })
   const copyJson = header => header.getByRole('button', { name: '复制 JSON（含类型和描述注释）', exact: true })
   const copyTs = header => header.getByRole('button', { name: '复制 TS 接口（含描述注释）', exact: true })
   await copyJson(request).click()
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('// string - Customer name')
-  let text = await page.evaluate(() => navigator.clipboard.readText())
+  await expect.poll(readClipboard).toContain('// string - Customer name')
+  await expect(copyJson(request)).toBeFocused()
+  let text = await readClipboard()
   expect(text).toContain('"name": "Alice"')
   expect(text).toContain('// integer - Item quantity')
   await expect(page.locator('.doc-panel').getByText('Customer name', { exact: true })).toBeVisible()
   await copyTs(request).click()
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('export interface RequestBody')
-  text = await page.evaluate(() => navigator.clipboard.readText())
+  await expect.poll(readClipboard).toContain('export interface RequestBody')
+  text = await readClipboard()
   expect(text).toMatch(/\/\/ Customer name\r?\n  name: string;/)
   expect(text).toContain('items?: Array<{')
   await copyJson(response).click()
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('// string - Resource identifier')
+  await expect.poll(readClipboard).toContain('// string - Resource identifier')
   await copyTs(response).click()
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('export interface Response200')
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('// Resource identifier')
+  await expect.poll(readClipboard).toContain('export interface Response200')
+  expect(await readClipboard()).toContain('// Resource identifier')
   await copyTs(headers.filter({ hasText: 'parameters' })).click()
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('export interface RequestParameters')
+  await expect.poll(readClipboard).toContain('export interface RequestParameters')
   const empty = headers.filter({ hasText: /responses\s*204/ })
   await expect(copyJson(empty)).toBeDisabled()
   await expect(copyTs(empty)).toBeDisabled()
@@ -442,6 +458,30 @@ test('copies annotated JSONC and TypeScript from request and response schemas wi
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
   await page.screenshot({ path: 'test-results/schema-copy-mobile.png', fullPage: true })
+  await clipboard.dispose()
+}
+
+for (const mode of ['proxy', 'direct']) {
+  for (const clipboardMode of ['native', 'unavailable', 'denied']) {
+    test(`copies annotated JSONC and TypeScript from request and response schemas without toggling sections (${mode}, ${clipboardMode})`, async ({ page, context, request }) => {
+      await checkSchemaCopies({ page, context, request }, mode, clipboardMode)
+    })
+  }
+}
+
+test('schema copy reports failure and restores focus when both clipboard methods fail', async ({ page }) => {
+  await page.goto('/')
+  const copy = page.locator('.doc-panel').getByRole('button', { name: '复制 TS 接口（含描述注释）', exact: true }).first()
+  await expect(copy).toBeEnabled()
+  const textareaCount = await page.locator('textarea').count()
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+    document.execCommand = () => false
+  })
+  await copy.click()
+  await expect(copy).toHaveAttribute('title', '复制失败，请重试')
+  await expect(copy).toBeFocused()
+  await expect(page.locator('textarea')).toHaveCount(textareaCount)
 })
 
 test('uploads files and exports only HTTP operations', async ({ page }) => {
