@@ -14,12 +14,38 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 6px;
+  flex-wrap: wrap;
 
   .status-code {
-    margin-left: auto;
+    min-width: 0;
     text-align: right;
   }
+}
+
+.schema-copy-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.schema-copy-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  &:hover:not(:disabled) { background: var(--input-bg); color: var(--text-primary); }
+  &:focus-visible { outline: 2px solid var(--accent-info); outline-offset: 1px; }
+  &:disabled { opacity: .4; cursor: default; }
 }
 
 .params-title {
@@ -40,6 +66,7 @@
 }
 
 .toggle-icon {
+  flex-shrink: 0;
   width: 16px;
   height: 16px;
   color: var(--text-muted);
@@ -231,7 +258,7 @@
 
 .params-header:has(.params-title:first-child) { justify-content: flex-start; }
 .params-header .params-title { flex-shrink: 0; }
-.params-header .response-desc { min-width: 0; flex: 1; }
+.params-header .response-desc { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 
 .response-schema {
   padding-left: 62px;
