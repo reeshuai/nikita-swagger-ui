@@ -6,7 +6,7 @@ A self-hosted Swagger/OpenAPI documentation aggregator built with React and Node
 
 ## Requirements
 
-- Node.js 22 or later
+- Node.js 22.13 or later
 - npm
 
 ## Run locally
@@ -30,7 +30,7 @@ The server hosts the UI, admin API, and upstream proxy on the same port.
 
 ## Configuration
 
-The default configuration file is `data/swagger-config.json`. If it does not exist, the server creates it with sample services and a randomly generated admin token. Existing configuration is preserved. A legacy `swagger-config.json` in the project root is copied to `data/` on first startup when applicable.
+The default configuration file is `data/swagger-config.json`. If it does not exist, the server creates it with sample services, a randomly generated admin account, and an admin token. On startup, existing files without an account receive one, and obsolete service `apiBaseUrl` fields are removed. Other supported settings are preserved. A legacy `swagger-config.json` in the project root is copied to `data/` on first startup when applicable.
 
 Set `SWAGGER_CONFIG` to use a different file:
 
@@ -48,6 +48,7 @@ Example:
   "sidebarMaxWidth": "600px",
   "logDirectory": "./logs",
   "logRetentionDays": 7,
+  "adminAccount": "admin12345",
   "adminToken": "replace-with-a-private-token",
   "spes": [
     {
@@ -62,22 +63,23 @@ Example:
 
 - `mode`: `proxy` or `direct`; defaults to `proxy`.
 - `spes`: service list (`specs` is also accepted). Each service needs a unique `id`, a display `name`, an absolute HTTP(S) `baseUrl`, and a `swaggerJsonPath`. The Swagger path is appended to the base URL, including any path prefix. Query parameters are allowed on the Swagger path.
-- `apiBaseUrl`: optional per-service request URL override for APIs whose OpenAPI `servers` address is not reachable from the browser or server. It is accepted in configuration even though it is not part of the standard service form.
+- `baseUrl`: the single base address for both documentation and test requests. For example, `https://api.example.com/gateway` with `/swagger.json` loads `/gateway/swagger.json`, and an operation at `/orders` sends requests to `/gateway/orders`. OpenAPI `servers` and Swagger 2.0 host/basePath values do not override this setting.
 - `isShowLogo`: whether to show the logo row in the documentation sidebar; defaults to `false`.
 - `sidebarMaxWidth`: maximum resizable sidebar width; defaults to `"600px"` and has a minimum of `260px`.
 - `styles`: configurable text styles for navigation labels, paths, summaries, tags, parameters, and responses. Colors may be a single CSS color or separate `dark` and `light` values. The admin page provides color pickers, size controls, and a reset-to-default action.
 - `logDirectory`: log folder, relative to the configuration file unless absolute; defaults to `./logs`.
 - `logRetentionDays`: daily log retention from 1 to 3650 days; defaults to `7`.
+- `adminAccount`: admin login account, generated once as `admin` followed by five random digits (including leading zeros). It remains unchanged across restarts. Read or edit it in the configuration file; colons, line breaks, and blank accounts are not accepted.
 - `adminToken`: admin password. A random token is generated when the default configuration is created. Setting it to an empty string disables admin authentication.
 
-The `/admin` page supports both form-based and JSON configuration editing. Changes are validated and saved immediately without restarting the server. The browser synchronizes configuration changes automatically. `ADMIN_TOKEN`, when non-empty, overrides the token in the configuration file. Tokens are not returned by public configuration endpoints.
+The `/admin` page requires both account and password when authentication is enabled. It supports both form-based and JSON configuration editing. Changes are validated and saved immediately without restarting the server. The browser synchronizes configuration changes automatically. `ADMIN_TOKEN`, when non-empty, overrides the password in the configuration file; the account still comes from `adminAccount`. Both credentials are excluded from configuration API responses and are preserved when saving UI settings. The login credentials stay in page memory and are cleared on logout or reload.
 
 ### Connection modes
 
 - `proxy`: the Node.js server fetches API documents and forwards test requests. The host/container running Node.js must be able to reach upstream services.
 - `direct`: the browser connects to upstream services. They must be reachable from the user's browser and allow cross-origin requests.
 
-The request base URL is selected from `apiBaseUrl`, the applicable OpenAPI `servers` value, and the configured `baseUrl`. Swagger 2.0 documents are upgraded to OpenAPI 3.0. In proxy mode, requests are restricted to origins configured for that service.
+Both modes use the configured `baseUrl` for test requests. Swagger 2.0 documents are upgraded to OpenAPI 3.0. In proxy mode, requests are restricted to the origin of that service's `baseUrl`.
 
 Tokens and request parameters are stored in the current browser, scoped by service and document.
 

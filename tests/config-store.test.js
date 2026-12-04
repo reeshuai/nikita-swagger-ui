@@ -19,27 +19,28 @@ async function fixture(t, options) {
 
 test('creates missing directories and default config, preserves existing config on restart', async t => {
   const { store, file } = await fixture(t)
-  assert.equal((await store.get()).spes.length, 7)
+  assert.equal((await store.get()).spes.length, 2)
   assert.equal((await store.get()).isShowLogo, false)
   assert.equal((await store.get()).sidebarMaxWidth, '600px')
   assert.equal((await store.get()).logDirectory, './logs')
   assert.equal((await store.get()).logRetentionDays, 7)
   assert.deepEqual((await store.get()).styles, normalizeConfig({ spes: [] }).styles)
   assert.equal((await store.get()).styles.path.description, '侧边栏接口列表中显示的 HTTP 路径。')
-  const { adminToken } = await store.get()
+  const { adminAccount, adminToken } = await store.get()
+  assert.match(adminAccount, /^admin\d{5}$/)
   assert.match(adminToken, /^[A-Za-z0-9_-]{16}$/)
   const other = new ConfigStore(path.join(path.dirname(file), 'other-config.json'))
   assert.notEqual((await other.initialize()).adminToken, adminToken)
   await store.save(settings)
   const restarted = new ConfigStore(file)
-  assert.deepEqual(await restarted.initialize(), { ...settings, adminToken })
+  assert.deepEqual(await restarted.initialize(), { ...settings, adminAccount, adminToken })
 })
 
 test('persists validated changes and reads external file edits without restarting', async t => {
   const { store, file } = await fixture(t)
-  const { adminToken } = await store.get()
+  const { adminAccount, adminToken } = await store.get()
   await store.save(settings)
-  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { ...settings, adminToken })
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { ...settings, adminAccount, adminToken })
   await writeFile(file, JSON.stringify({ mode: 'proxy', spes: [] }))
   assert.deepEqual(await store.get(), { mode: 'proxy', isShowLogo: false, sidebarMaxWidth: '600px', logDirectory: './logs', logRetentionDays: 7, styles: normalizeConfig({ spes: [] }).styles, spes: [] })
 })
@@ -76,7 +77,8 @@ test('persists logo visibility and sidebar width in pixels through snapshots and
   const expected = { ...settings, isShowLogo: true, sidebarMaxWidth: '800px' }
   assert.deepEqual((await store.snapshot()).config, expected)
   const restarted = new ConfigStore(file)
-  assert.deepEqual((await restarted.initialize()), { ...expected, adminToken: (await store.get()).adminToken })
+  const { adminAccount, adminToken } = await store.get()
+  assert.deepEqual((await restarted.initialize()), { ...expected, adminAccount, adminToken })
 })
 
 test('joins base URL and Swagger path while preserving prefixes and document query parameters', () => {
@@ -108,10 +110,10 @@ test('single-file Docker bind mount fallback preserves inode and truncates short
     replaceFile: async () => { throw Object.assign(new Error('Mount point'), { code: 'EBUSY' }) },
   })
   const before = await stat(file)
-  const { adminToken } = await store.get()
+  const { adminAccount, adminToken } = await store.get()
   await store.save({ mode: 'direct', spes: [] })
   assert.equal((await stat(file)).ino, before.ino)
-  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { mode: 'direct', isShowLogo: false, sidebarMaxWidth: '600px', logDirectory: './logs', logRetentionDays: 7, styles: normalizeConfig({ spes: [] }).styles, spes: [], adminToken })
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { mode: 'direct', isShowLogo: false, sidebarMaxWidth: '600px', logDirectory: './logs', logRetentionDays: 7, styles: normalizeConfig({ spes: [] }).styles, spes: [], adminAccount, adminToken })
   assert.deepEqual(await readdir(path.dirname(file)), ['swagger-config.json'])
 })
 
@@ -125,14 +127,16 @@ test('failed replacement leaves config unchanged and cleans temporary files', as
   assert.deepEqual(await readdir(path.dirname(file)), ['swagger-config.json'])
 })
 
-test('preserves private admin token on public config saves and excludes it from snapshots', async t => {
+test('preserves private admin credentials on public config saves and excludes them from snapshots', async t => {
   const { store, file } = await fixture(t)
-  await store.save({ ...settings, adminToken: 'file-secret' })
+  await store.save({ ...settings, adminAccount: 'admin54321', adminToken: 'file-secret' })
   const before = await store.snapshot()
   assert.deepEqual(before.config, settings)
   assert.equal((await store.get()).adminToken, 'file-secret')
+  assert.equal((await store.get()).adminAccount, 'admin54321')
   await store.save({ mode: 'proxy', spes: [] }, before.revision)
   assert.equal(JSON.parse(await readFile(file, 'utf8')).adminToken, 'file-secret')
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).adminAccount, 'admin54321')
   const previous = await store.snapshot()
   await store.save({ mode: 'proxy', spes: [], adminToken: 'new-secret' })
   assert.notEqual((await store.snapshot()).revision, previous.revision)
@@ -140,4 +144,22 @@ test('preserves private admin token on public config saves and excludes it from 
   await store.save({ ...settings, adminToken: '' })
   assert.equal((await store.get()).adminToken, '')
   assert.throws(() => store.save({ ...settings, adminToken: 123 }), /adminToken/)
+  for (const adminAccount of ['', ' ', 123, null, 'admin:account', 'admin\naccount', 'x'.repeat(101)]) {
+    assert.throws(() => store.save({ ...settings, adminAccount }), /adminAccount/)
+  }
+})
+
+test('migrates a legacy config once, persists its account and removes the duplicate base URL', async t => {
+  const { file } = await fixture(t)
+  await writeFile(file, JSON.stringify({
+    ...settings,
+    adminToken: 'existing-secret',
+    spes: [{ ...settings.spes[0], apiBaseUrl: 'https://legacy.example.com/api' }],
+  }))
+  const migrated = await new ConfigStore(file).initialize()
+  assert.match(migrated.adminAccount, /^admin\d{5}$/)
+  assert.equal(migrated.adminToken, 'existing-secret')
+  assert.deepEqual(migrated.spes, settings.spes)
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), migrated)
+  assert.deepEqual(await new ConfigStore(file).initialize(), migrated)
 })

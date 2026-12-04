@@ -4,10 +4,15 @@ import { AGGREGATOR_PATH, DEFAULT_STYLE_CONFIG, MIN_SIDEBAR_WIDTH, normalizeConf
 import { readStorage, writeStorage } from '../utils/aggregator'
 import './AdminPage.scss'
 
-async function fetchAdminConfig(token, signal) {
+function adminAuthorization(account, password) {
+  const bytes = new TextEncoder().encode(`${account}:${password}`)
+  return `Basic ${btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''))}`
+}
+
+async function fetchAdminConfig(authorization, signal) {
   const response = await fetch(`${AGGREGATOR_PATH}/admin/config`, {
     signal, cache: 'no-store',
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    headers: authorization ? { Authorization: authorization } : {},
   })
   const data = await response.json()
   if (!response.ok) throw Object.assign(new Error(data.error || `HTTP ${response.status}`), { status: response.status })
@@ -39,7 +44,8 @@ function AdminPage() {
   const [saving, setSaving] = useState(false)
   const [requiresAuth, setRequiresAuth] = useState(false)
   const [locked, setLocked] = useState(false)
-  const [token, setToken] = useState('')
+  const [authorization, setAuthorization] = useState('')
+  const [account, setAccount] = useState('')
   const [password, setPassword] = useState('')
   const [view, setView] = useState('list')
   const [json, setJson] = useState('')
@@ -72,7 +78,7 @@ function AdminPage() {
       const data = await fetchAdminConfig(credential, signal)
       if (signal?.aborted) return
       applySnapshot(data)
-      setToken(credential)
+      setAuthorization(credential)
       setPassword('')
     } catch (error) {
       if (signal?.aborted) return
@@ -144,7 +150,7 @@ function AdminPage() {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json', 'If-Match': revision,
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(authorization ? { Authorization: authorization } : {}),
         },
         body: JSON.stringify(settings),
       })
@@ -155,7 +161,7 @@ function AdminPage() {
           setSavedConfig(null)
           setConfig({ mode: 'proxy', spes: [] })
           setJson('')
-          setToken('')
+          setAuthorization('')
         }
         throw new Error(data.error || `HTTP ${response.status}`)
       }
@@ -180,16 +186,17 @@ function AdminPage() {
         <a className="admin-brand" href="/"><Terminal size={22} /><span>Swagger Aggregator</span></a>
         <div className="admin-header-actions">
           {requiresAuth && !locked && <button className="icon-button" title="退出登录" aria-label="退出登录" onClick={() => {
-            setLocked(true); setToken(''); setPassword(''); setSavedConfig(null); setConfig({ mode: 'proxy', spes: [] }); setJson(''); setMessage(null)
+            setLocked(true); setAuthorization(''); setAccount(''); setPassword(''); setSavedConfig(null); setConfig({ mode: 'proxy', spes: [] }); setJson(''); setMessage(null)
           }}><LogOut size={17} /></button>}
           <button className="icon-button" title="切换主题" aria-label="切换主题" onClick={() => setTheme(value => value === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</button>
           <a className="admin-back" href="/"><ArrowLeft size={15} />接口文档</a>
         </div>
       </header>
       {locked ? (
-        <form className="admin-main admin-login" onSubmit={event => { event.preventDefault(); setLoading(true); setMessage(null); loadConfig(password) }}>
+        <form className="admin-main admin-login" onSubmit={event => { event.preventDefault(); setLoading(true); setMessage(null); loadConfig(adminAuthorization(account.trim(), password)) }}>
           <div className="admin-title-row"><h1>管理登录</h1></div>
           {message && <div className="admin-message error" role="alert"><AlertCircle size={17} />{message.text}</div>}
+          <div className="admin-auth"><label htmlFor="admin-account">管理账号</label><input id="admin-account" type="text" autoComplete="username" maxLength={100} value={account} onChange={event => setAccount(event.target.value)} required disabled={loading} /></div>
           <div className="admin-auth"><label htmlFor="admin-password">管理口令</label><input id="admin-password" type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} required disabled={loading} /></div>
           <button type="submit" className="admin-button primary" disabled={loading}><LogIn size={15} />{loading ? '登录中…' : '登录'}</button>
         </form>
@@ -198,7 +205,7 @@ function AdminPage() {
           <div><span className="admin-eyebrow">WORKSPACE</span><h1>配置管理</h1></div>
           <div className="admin-actions">
             {dirty && <span className="unsaved-indicator">未保存</span>}
-            <button type="button" className="admin-button" onClick={() => { setLoading(true); setMessage(null); loadConfig(token) }} disabled={loading || saving}><RefreshCw size={15} className={loading ? 'spin' : ''} />重新加载</button>
+            <button type="button" className="admin-button" onClick={() => { setLoading(true); setMessage(null); loadConfig(authorization) }} disabled={loading || saving}><RefreshCw size={15} className={loading ? 'spin' : ''} />重新加载</button>
             <button type="submit" className="admin-button primary" disabled={loading || saving || !savedConfig}><Save size={15} />{saving ? '保存中…' : '保存配置'}</button>
           </div>
         </div>

@@ -6,7 +6,7 @@
 
 ## 环境要求
 
-- Node.js 22 或更新版本
+- Node.js 22.13 或更新版本
 - npm
 
 ## 本地运行
@@ -30,7 +30,7 @@ Node.js 会在同一个端口提供前端、管理 API 和上游代理服务。
 
 ## 配置
 
-默认配置文件为 `data/swagger-config.json`。文件不存在时，服务会创建包含示例服务的配置，并生成随机管理口令；已有配置不会被覆盖。符合条件时，首次启动会将项目根目录中的旧版 `swagger-config.json` 复制到 `data/`。
+默认配置文件为 `data/swagger-config.json`。文件不存在时，服务会创建包含示例服务的配置，并生成随机管理账号和口令。启动时会为缺少账号的旧配置补充账号，同时移除服务中已废弃的 `apiBaseUrl` 字段，其余受支持的配置保持不变。符合条件时，首次启动会将项目根目录中的旧版 `swagger-config.json` 复制到 `data/`。
 
 可以通过 `SWAGGER_CONFIG` 指定其他配置文件：
 
@@ -48,6 +48,7 @@ npm start
   "sidebarMaxWidth": "600px",
   "logDirectory": "./logs",
   "logRetentionDays": 7,
+  "adminAccount": "admin12345",
   "adminToken": "请替换为私有口令",
   "spes": [
     {
@@ -62,22 +63,23 @@ npm start
 
 - `mode`：连接模式，可选 `proxy` 或 `direct`，默认 `proxy`。
 - `spes`：服务列表，也接受 `specs` 作为别名。每个服务需要唯一的 `id`、显示名称 `name`、绝对 HTTP(S) 地址 `baseUrl` 和 `swaggerJsonPath`。文档路径会拼接到基础地址之后，并保留基础地址中的路径前缀；文档路径可带查询参数。
-- `apiBaseUrl`：可选的单服务请求地址覆盖值。当 OpenAPI 文档中的 `servers` 地址无法从浏览器或服务端访问时可使用。配置文件支持此字段，但管理页的标准服务表单不显示它。
+- `baseUrl`：文档读取和接口调试共用的唯一基础地址。例如 `https://api.example.com/gateway` 配合 `/swagger.json` 会读取 `/gateway/swagger.json`；调试 `/orders` 时请求 `/gateway/orders`。OpenAPI 的 `servers` 和 Swagger 2.0 的 host/basePath 均不会覆盖此配置。
 - `isShowLogo`：是否显示文档侧栏中的 Logo 行，默认 `false`。
 - `sidebarMaxWidth`：可拖动侧栏的最大宽度，默认 `"600px"`，最小为 `260px`。
 - `styles`：导航标签、路径、摘要、Tag、参数和响应等界面文字样式。颜色支持单个 CSS 色值，也支持分别设置 `dark` 和 `light` 主题颜色。管理页提供颜色选择器、字号设置和恢复默认值操作。
 - `logDirectory`：日志目录；相对路径以配置文件所在目录为基准，默认 `./logs`。
 - `logRetentionDays`：按天保留日志的天数，支持 `1` 到 `3650`，默认 `7`。
+- `adminAccount`：管理登录账号，默认一次性生成 `admin` 加五位随机数字（允许前导零），重启后保持不变。可在配置文件中查看或修改；不允许空白账号、冒号或换行符。
 - `adminToken`：管理口令。创建默认配置时会生成随机口令；设为空字符串可关闭管理认证。
 
-`/admin` 支持表单和 JSON 两种配置编辑方式。保存前会校验配置，成功后立即写入文件并生效，无需重启服务；浏览器中的配置也会自动同步。非空环境变量 `ADMIN_TOKEN` 优先于配置文件口令。公开配置接口不会返回管理口令。
+开启认证时，`/admin` 需要同时输入管理账号和口令。管理页支持表单和 JSON 两种配置编辑方式，保存前会校验配置，成功后立即写入文件并生效，无需重启服务；浏览器中的配置也会自动同步。非空环境变量 `ADMIN_TOKEN` 优先于配置文件口令，账号仍取 `adminAccount`。配置接口不会返回账号和口令，管理页保存其他设置时会保留它们。登录凭据仅保存在页面内存中，退出或刷新后清除。
 
 ### 连接模式
 
 - `proxy`：由 Node.js 服务获取 API 文档并转发调试请求。运行 Node.js 的主机或容器必须能够访问上游服务。
 - `direct`：由用户浏览器直接访问上游服务；上游地址必须能从浏览器访问，并允许跨域请求。
 
-请求基础地址按 `apiBaseUrl`、当前 OpenAPI `servers` 地址、配置中的 `baseUrl` 顺序确定。Swagger 2.0 文档会升级为 OpenAPI 3.0。代理模式只允许访问该服务配置过的来源地址。
+两种模式均使用配置中的 `baseUrl` 发送调试请求。Swagger 2.0 文档会升级为 OpenAPI 3.0。代理模式只允许访问该服务 `baseUrl` 所在的源站。
 
 Token 和调试参数保存在当前浏览器中，并按服务和文档隔离。
 

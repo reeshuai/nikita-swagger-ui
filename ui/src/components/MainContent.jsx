@@ -1,7 +1,6 @@
 import { useState, useMemo } from 'react'
 import { Sun, Moon, Settings, Download, AlertCircle, RefreshCw, SlidersHorizontal } from 'lucide-react'
 import { useSchemaResolver, useApiRequest, useEndpointParams } from '../hooks'
-import { getApiBaseUrl } from '../utils/aggregator'
 import { requestContentType } from '../utils/request'
 import { DocPanel, TryItPanel } from './main-content'
 import './MainContent.scss'
@@ -70,15 +69,10 @@ function MainContent({ operation, apiData, spec, mode, styles, storageScope, the
     return groups
   }, Object.create(null)), [resolvedParameters])
   const { paramValues, requestBody, setRequestBody, updateParamValue } = useEndpointParams(method, path, requestBodyExample, storageScope)
-  let baseUrl = ''
-  let serverError = null
-  try {
-    if (spec && apiData) baseUrl = getApiBaseUrl(spec, apiData, op, path)
-  } catch (cause) { serverError = cause.message }
+  const baseUrl = spec?.baseUrl || ''
   const { loading, responseData, sendRequest } = useApiRequest({ authToken, spec, mode, baseUrl })
   const handleSendRequest = () => {
     const errors = validateRequiredParams(paramValues, resolvedParameters, requestBody, requestBodySchema, multipartSchema, op)
-    if (serverError) errors.push(serverError)
     setValidationError(errors.length ? errors.join('\n') : null)
     if (!errors.length) sendRequest({ method, path, paramValues, groupedParams, requestBodySchema, requestBody, op, multipartSchema })
   }
@@ -121,7 +115,7 @@ function MainContent({ operation, apiData, spec, mode, styles, storageScope, the
         </div>
         {op.description && <p className="endpoint-desc">{op.description}</p>}
         <div className="endpoint-meta">
-          <span className="meta-label">server:</span><span className="meta-value request-server" title={baseUrl}>{baseUrl || serverError}</span>
+          <span className="meta-label">server:</span><span className="meta-value request-server" title={baseUrl}>{baseUrl}</span>
         </div>
       </div>
       <div className="content-body-split">

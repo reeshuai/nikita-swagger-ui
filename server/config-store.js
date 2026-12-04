@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { normalizeConfig } from '../shared/config.js'
-import { createDefaultConfig } from './default-config.js'
+import { createAdminAccount, createDefaultConfig } from './default-config.js'
 import { normalizeStoredConfig } from './config.js'
 
 function snapshot(config) {
@@ -30,6 +30,12 @@ export class ConfigStore {
       if (error.code !== 'EEXIST') throw error
     } finally {
       await file?.close()
+    }
+    const stored = JSON.parse(await readFile(this.file, 'utf8'))
+    const missingAccount = !Object.hasOwn(stored, 'adminAccount')
+    const hasLegacyBaseUrl = (stored.spes ?? stored.specs)?.some(entry => Object.hasOwn(entry, 'apiBaseUrl'))
+    if (missingAccount || hasLegacyBaseUrl) {
+      await this.save({ ...stored, adminAccount: missingAccount ? createAdminAccount() : stored.adminAccount })
     }
     return this.get()
   }
