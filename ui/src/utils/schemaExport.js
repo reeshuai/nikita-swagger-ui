@@ -3,10 +3,21 @@ const indent = depth => '  '.repeat(depth)
 const commentText = value => String(value ?? '').replace(/[\r\n\u2028\u2029]+/g, ' ').trim()
 const propertyName = name => /^[a-zA-Z_$][\w$]*$/.test(name) ? name : JSON.stringify(name)
 
+function referenceTarget(ref, resolveRef) {
+  if (typeof ref !== 'string' || typeof resolveRef !== 'function') return null
+  try {
+    const target = resolveRef(ref)
+    return target !== null && (typeof target === 'object' || typeof target === 'boolean') ? target : null
+  } catch {
+    return null
+  }
+}
+
 function dereference(schema, resolveRef, visited = new Set()) {
   if (!schema?.$ref || visited.has(schema.$ref)) return schema
-  const target = resolveRef?.(schema.$ref)
-  if (!target) return schema
+  const target = referenceTarget(schema.$ref, resolveRef)
+  if (target === null) return schema
+  if (typeof target === 'boolean') return target
   const { $ref, ...siblings } = schema
   return dereference({ ...target, ...siblings }, resolveRef, new Set(visited).add($ref))
 }
@@ -21,6 +32,53 @@ function mergeAllOf(schema, resolveRef) {
       required: [...new Set([...result.required || [], ...resolved?.required || []])],
     }
   }, { ...schema, allOf: undefined })
+}
+
+function shortTypeName(value, recursion = 0) {
+  if (recursion > MAX_DEPTH) return ''
+  value = value.trim().replaceAll('\u00ab', '<').replaceAll('\u00bb', '>')
+  const start = value.search(/`[0-9]+|[<[]/)
+  const base = (start < 0 ? value.split(',')[0] : value.slice(0, start))
+    .split('-').map(part => part.trim().split(/::|[.+/]/).at(-1)).join('')
+  if (start < 0) return base
+  const open = value.slice(start).search(/[<[]/) + start
+  if (open < start) return base
+  const args = []
+  // Reflection names wrap each generic argument to separate its assembly metadata.
+  let depth = 0
+  let closed = false
+  let argumentStart = open + 1
+  for (let index = open + 1; index < value.length; index++) {
+    const character = value[index]
+    if (character === '[' || character === '<') depth++
+    if (character === ']' || character === '>') {
+      if (depth === 0) {
+        args.push(value.slice(argumentStart, index))
+        closed = true
+        break
+      }
+      depth--
+    }
+    if (character === ',' && depth === 0) {
+      args.push(value.slice(argumentStart, index))
+      argumentStart = index + 1
+    }
+  }
+  if (!closed) return ''
+  const argumentsNames = args.filter(argument => argument.trim()).map(argument => {
+    const trimmed = argument.trim()
+    return shortTypeName(trimmed.startsWith('[') && trimmed.endsWith(']') ? trimmed.slice(1, -1) : trimmed, recursion + 1)
+  })
+  if (argumentsNames.some(name => !name)) return ''
+  return `${base}${argumentsNames.join('')}${value.slice(open, open + 2) === '[]' ? 'Array' : ''}`
+}
+
+function referenceName(ref) {
+  if (typeof ref !== 'string') return ''
+  const segment = ref.split('/').at(-1)
+  let decoded = segment
+  try { decoded = decodeURIComponent(segment) } catch { /* Keep malformed names usable. */ }
+  return shortTypeName(decoded.replace(/~1/g, '/').replace(/~0/g, '~'))
 }
 
 function jsonType(schema, depth = 0) {
@@ -45,7 +103,7 @@ export function parametersExportSchema(groupedParams) {
       type: 'object',
       required: parameters.filter(parameter => parameter.required).map(parameter => parameter.name),
       properties: Object.fromEntries(parameters.map(parameter => [parameter.name, {
-        ...parameter.resolvedSchema || parameter.schema || { type: 'string' },
+        ...parameter.schema || parameter.resolvedSchema || { type: 'string' },
         ...(parameter.description !== undefined ? { description: parameter.description } : {}),
         ...(parameter.example !== undefined ? { example: parameter.example } : {}),
       }])),
@@ -100,8 +158,9 @@ export function schemaToTypeScript(schema, name = 'ApiData', resolveRef) {
   const references = new Map()
   const definitions = []
   function typeName(value) {
-    const normalized = String(value).replace(/[^a-zA-Z0-9_$]/g, '_') || 'ApiData'
-    const reserved = /^(?:class|interface|type|enum|export|import|default|function|const|let|var|new|return|extends|implements|private|public|protected|static|void|null|true|false|number|string|boolean|unknown|never|any)$/
+    if (typeof value !== 'string' || !value || !/[a-zA-Z0-9_$]/.test(value)) return null
+    const normalized = value.replace(/[^a-zA-Z0-9_$]/g, '_')
+    const reserved = /^(?:class|interface|type|enum|export|import|default|function|const|let|var|new|return|extends|implements|private|public|protected|static|void|null|true|false|number|string|boolean|unknown|never|any|object|symbol|bigint|undefined|await|yield|break|case|catch|continue|debugger|delete|do|else|finally|for|if|in|instanceof|switch|throw|try|typeof|while|with)$/
     const base = /^[a-zA-Z_$]/.test(normalized) && !reserved.test(normalized) ? normalized : `Api_${normalized}`
     let result = base
     for (let index = 2; usedNames.has(result); index++) result = `${base}${index}`
@@ -113,15 +172,17 @@ export function schemaToTypeScript(schema, name = 'ApiData', resolveRef) {
   }
   function render(current, depth = 0) {
     if (current === false) return 'never'
-    if (!current || current === true || depth > MAX_DEPTH) return 'unknown'
+    if (!current || current === true || depth > MAX_DEPTH) return 'any'
     if (current.type === 'null') return 'null'
     if (current.$ref) {
       if (!references.has(current.$ref)) {
-        const target = resolveRef?.(current.$ref)
-        if (!target) return 'unknown'
-        const referenceName = typeName(current.$ref.split('/').at(-1))
-        references.set(current.$ref, referenceName)
-        definitions.push({ name: referenceName, schema: target })
+        const target = referenceTarget(current.$ref, resolveRef)
+        if (target === null) return 'any'
+        if (target?.$ref && dereference(current, resolveRef)?.$ref) return 'any'
+        const name = typeName(referenceName(current.$ref))
+        if (!name) return 'any'
+        references.set(current.$ref, name)
+        definitions.push({ name, schema: target })
       }
       return `${references.get(current.$ref)}${current.nullable ? ' | null' : ''}`
     }
@@ -147,16 +208,16 @@ export function schemaToTypeScript(schema, name = 'ApiData', resolveRef) {
       })
       if (current.additionalProperties) {
         // Named fields may have types different from the additional properties.
-        const extraType = current.additionalProperties === true ? 'unknown' : render(current.additionalProperties, depth + 1)
+        const extraType = current.additionalProperties === true ? 'any' : render(current.additionalProperties, depth + 1)
         const possibleTypes = [extraType, ...properties.map(([, property]) => render(property, depth + 1))]
         if (properties.some(([field]) => !current.required?.includes(field))) possibleTypes.push('undefined')
         fields.push(`${indent(depth + 1)}[key: string]: ${[...new Set(possibleTypes)].join(' | ')};`)
       }
-      type = fields.length ? `{\n${fields.join('\n')}\n${indent(depth)}}` : 'Record<string, unknown>'
+      type = fields.length ? `{\n${fields.join('\n')}\n${indent(depth)}}` : 'Record<string, any>'
     } else if (current.type === 'integer' || current.type === 'number') type = 'number'
     else if (current.type === 'string' && current.format === 'binary') type = 'Blob'
     else if (['string', 'boolean', 'null'].includes(current.type)) type = current.type
-    else type = 'unknown'
+    else type = 'any'
     return current.nullable && type !== 'null' ? `${type} | null` : type
   }
   function declaration(current, declarationName) {
@@ -164,7 +225,11 @@ export function schemaToTypeScript(schema, name = 'ApiData', resolveRef) {
     const isObject = type.startsWith('{\n') && type.endsWith('}')
     return `${descriptionComment(current?.description, 0)}export ${isObject ? 'interface' : 'type'} ${declarationName}${isObject ? ' ' : ' = '}${type}${isObject ? '' : ';'}`
   }
-  const result = [declaration(schema, typeName(name))]
+  const root = schema?.$ref ? dereference(schema, resolveRef) : schema
+  const rootName = typeName(schema?.$ref && !root?.$ref ? referenceName(schema.$ref) : name)
+  if (!rootName) return `export type ${typeName(name) || typeName('ApiData')} = any;`
+  if (schema?.$ref && !root?.$ref) references.set(schema.$ref, rootName)
+  const result = [declaration(root, rootName)]
   for (let index = 0; index < definitions.length; index++) {
     result.push(declaration(definitions[index].schema, definitions[index].name))
   }
