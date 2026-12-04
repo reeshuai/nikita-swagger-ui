@@ -301,6 +301,26 @@ test('admin updates the log directory and retention period', async ({ page }) =>
   await expect(page.getByLabel('日志保留天数')).toHaveValue('14')
 })
 
+test('admin edits and persists proxy timeout in the form and JSON views', async ({ page }) => {
+  await page.goto('/admin')
+  const timeout = page.getByLabel('代理超时（毫秒）', { exact: true })
+  await expect(timeout).toHaveValue('15000')
+  await timeout.fill('32000')
+  await page.getByRole('button', { name: '保存配置' }).click()
+  await expect(page.getByRole('status')).toHaveText('配置已保存并生效')
+  await page.reload()
+  await expect(timeout).toHaveValue('32000')
+  await page.getByRole('tab', { name: 'JSON', exact: true }).click()
+  const json = page.getByLabel('JSON 配置')
+  const config = JSON.parse(await json.inputValue())
+  expect(config.proxyTimeoutMs).toBe(32000)
+  await json.fill(JSON.stringify({ ...config, proxyTimeoutMs: 0 }))
+  await page.getByRole('button', { name: '保存配置' }).click()
+  await expect(page.getByRole('alert')).toContainText('proxyTimeoutMs')
+  await page.reload()
+  await expect(timeout).toHaveValue('32000')
+})
+
 test('failed and slow services do not block switching or overwrite a newer document', async ({ page }) => {
   await page.goto('/')
   await selectService(page, 'broken-api')

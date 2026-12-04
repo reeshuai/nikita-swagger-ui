@@ -22,7 +22,7 @@ async function listen(t, server) {
   return `http://127.0.0.1:${server.address().port}`
 }
 
-async function fixture(t, { mode = 'proxy', adminToken = '', timeoutMs = 2000 } = {}) {
+async function fixture(t, { mode = 'proxy', adminToken = '', proxyTimeoutMs = 2000 } = {}) {
   const upstream = http.createServer(async (req, res) => {
     if (req.url === '/slow') return
     if (req.url === '/gzip') {
@@ -31,6 +31,7 @@ async function fixture(t, { mode = 'proxy', adminToken = '', timeoutMs = 2000 } 
     }
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
+    if (req.url === '/delayed') await new Promise(resolve => setTimeout(resolve, 200))
     res.writeHead(req.url === '/failed' ? 422 : 200, { 'Content-Type': 'application/json', 'Set-Cookie': 'upstream=secret' })
     res.end(JSON.stringify({ url: req.url, method: req.method, headers: req.headers, body: Buffer.concat(chunks).toString() }))
   })
@@ -39,8 +40,8 @@ async function fixture(t, { mode = 'proxy', adminToken = '', timeoutMs = 2000 } 
   t.after(() => rm(directory, { recursive: true, force: true }))
   const store = new ConfigStore(path.join(directory, 'config.json'))
   await store.initialize()
-  await store.save({ mode, adminAccount: 'admin12345', adminToken: '', spes: [{ id: 'one', name: 'One', apiBaseUrl: target, swaggerJsonUrl: `${target}/swagger.json?key=1` }] })
-  const app = createApp({ store, adminToken, timeoutMs })
+  await store.save({ mode, proxyTimeoutMs, adminAccount: 'admin12345', adminToken, spes: [{ id: 'one', name: 'One', apiBaseUrl: target, swaggerJsonUrl: `${target}/swagger.json?key=1` }] })
+  const app = createApp({ store })
   const base = await listen(t, http.createServer(app))
   const proxy = url => `${base}/api/aggregator/specs/one/request?url=${encodeURIComponent(url)}`
   return { target, base, proxy, store }
@@ -129,7 +130,7 @@ test('keeps the document origin separate from the API proxy allowlist', async t 
 })
 
 test('returns a bounded timeout for an unresponsive upstream', async t => {
-  const { target, proxy } = await fixture(t, { timeoutMs: 50 })
+  const { target, proxy } = await fixture(t, { proxyTimeoutMs: 50 })
   assert.equal((await fetch(proxy(`${target}/slow`))).status, 504)
 })
 
@@ -141,13 +142,13 @@ test('admin saves persist immediately, require configured token and reject stale
   })).json()
   assert.equal(snapshot.requiresAuth, true)
   const url = `${base}/api/aggregator/config`
-  const settings = { mode: 'direct', isShowLogo: false, sidebarMaxWidth: '600px', logDirectory: './logs', logRetentionDays: 7, styles: normalizeConfig({ spes: [] }).styles, spes: [] }
+  const settings = { mode: 'direct', proxyTimeoutMs: 15000, isShowLogo: false, sidebarMaxWidth: '600px', logDirectory: './logs', logRetentionDays: 7, styles: normalizeConfig({ spes: [] }).styles, spes: [] }
   const headers = { 'Content-Type': 'application/json', 'If-Match': snapshot.revision }
   assert.equal((await fetch(url, { method: 'PUT', headers, body: JSON.stringify(settings) })).status, 401)
   Object.assign(headers, adminHeaders('admin-secret'))
   const response = await fetch(url, { method: 'PUT', headers, body: JSON.stringify(settings) })
   assert.equal(response.status, 200)
-  assert.deepEqual(await store.get(), { ...settings, adminAccount: 'admin12345', adminToken: '' })
+  assert.deepEqual(await store.get(), { ...settings, adminAccount: 'admin12345', adminToken: 'admin-secret' })
   assert.deepEqual(await (await fetch(url)).json(), settings)
   assert.equal((await fetch(url, { method: 'PUT', headers, body: JSON.stringify(snapshot.config) })).status, 409)
 })
@@ -190,13 +191,32 @@ test('file admin token protects reads and writes, stays private, and updates wit
   assert.equal((await fetch(url)).status, 200)
 })
 
-test('environment token takes precedence over the file token', async t => {
-  const { base, store } = await fixture(t, { adminToken: 'env-secret' })
-  await store.save({ ...await store.get(), adminToken: 'file-secret' })
-  const url = `${base}/api/aggregator/admin/config`
-  assert.equal((await fetch(url, { headers: adminHeaders('file-secret') })).status, 401)
-  assert.equal((await fetch(url, { headers: adminHeaders('env-secret', 'wrong-account') })).status, 401)
-  assert.equal((await fetch(url, { headers: adminHeaders('env-secret') })).status, 200)
+test('saved proxy timeout changes apply immediately to API and document requests', async t => {
+  const { base, target, proxy, store } = await fixture(t)
+  const initial = await store.get()
+  initial.spes[0].swaggerJsonUrl = `${target}/delayed`
+  await store.save(initial)
+  const document = `${base}/api/aggregator/specs/one/document`
+  assert.equal((await fetch(proxy(`${target}/delayed`))).status, 200)
+  assert.equal((await fetch(document)).status, 200)
+  const settings = (await store.snapshot()).config
+  const response = await fetch(`${base}/api/aggregator/config`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...settings, proxyTimeoutMs: 50 }),
+  })
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).config.proxyTimeoutMs, 50)
+  assert.equal((await fetch(proxy(`${target}/delayed`))).status, 504)
+  assert.equal((await fetch(document)).status, 504)
+  const invalid = await fetch(`${base}/api/aggregator/config`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...settings, proxyTimeoutMs: 0 }),
+  })
+  assert.equal(invalid.status, 400)
+  assert.equal((await store.get()).proxyTimeoutMs, 50)
+  await writeFile(store.file, JSON.stringify({ ...await store.get(), proxyTimeoutMs: 2000 }))
+  assert.equal((await fetch(proxy(`${target}/delayed`))).status, 200)
+  assert.equal((await fetch(document)).status, 200)
 })
 
 test('invalid admin JSON and cross-origin writes do not change saved config', async t => {

@@ -1,5 +1,5 @@
 import { randomBytes, randomInt } from 'node:crypto'
-import { DEFAULT_STYLE_CONFIG, DEFAULT_UI_CONFIG } from '../shared/config.js'
+import { DEFAULT_PROXY_TIMEOUT_MS, DEFAULT_STYLE_CONFIG, DEFAULT_UI_CONFIG } from '../shared/config.js'
 
 export function createAdminAccount() {
   return `admin${String(randomInt(100000)).padStart(5, '0')}`
@@ -8,6 +8,7 @@ export function createAdminAccount() {
 export function createDefaultConfig() {
   return {
     mode: 'proxy',
+    proxyTimeoutMs: DEFAULT_PROXY_TIMEOUT_MS,
     ...DEFAULT_UI_CONFIG,
     styles: DEFAULT_STYLE_CONFIG,
     logDirectory: './logs',

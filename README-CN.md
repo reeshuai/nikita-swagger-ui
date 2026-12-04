@@ -26,11 +26,13 @@ npm run build
 npm start
 ```
 
+在 Linux、macOS 或 Git Bash 中，可运行 `bash build.sh`，脚本会自动进入项目目录、按锁定版本安装依赖并构建前端。构建完成后执行 `npm start` 启动服务。
+
 Node.js 会在同一个端口提供前端、管理 API 和上游代理服务。
 
 ## 配置
 
-默认配置文件为 `data/swagger-config.json`。文件不存在时，服务会创建包含示例服务的配置，并生成随机管理账号和口令。启动时会为缺少账号的旧配置补充账号，将旧服务的 `baseUrl` 迁移为 `apiBaseUrl`，并将原 `baseUrl + swaggerJsonPath` 拼接为完整的 `swaggerJsonUrl`；已有 `apiBaseUrl` 覆盖地址会保留。其余受支持的配置和登录凭据保持不变。符合条件时，首次启动会将项目根目录中的旧版 `swagger-config.json` 复制到 `data/`。
+默认配置文件为 `data/swagger-config.json`。文件不存在时，服务会创建包含示例服务的配置，并生成随机管理账号和口令。启动时会为缺少账号的旧配置补充账号，为缺少 `proxyTimeoutMs` 的配置写入默认值 `15000`，将旧服务的 `baseUrl` 迁移为 `apiBaseUrl`，并将原 `baseUrl + swaggerJsonPath` 拼接为完整的 `swaggerJsonUrl`；已有 `apiBaseUrl` 覆盖地址会保留。其余受支持的配置和登录凭据保持不变。符合条件时，首次启动会将项目根目录中的旧版 `swagger-config.json` 复制到 `data/`。
 
 可以通过 `SWAGGER_CONFIG` 指定其他配置文件：
 
@@ -44,6 +46,7 @@ npm start
 ```json
 {
   "mode": "proxy",
+  "proxyTimeoutMs": 15000,
   "isShowLogo": false,
   "sidebarMaxWidth": "600px",
   "logDirectory": "./logs",
@@ -62,6 +65,7 @@ npm start
 ```
 
 - `mode`：连接模式，可选 `proxy` 或 `direct`，默认 `proxy`。
+- `proxyTimeoutMs`：上游代理请求的总超时时间，单位毫秒，支持 `1` 到 `2147483647` 的整数，默认 `15000`。对代理模式下的文档读取和接口请求均生效；修改配置文件或在管理页保存后，下次请求立即使用新值，无需重启。
 - `spes`：服务列表，也接受 `specs` 作为别名。每个服务需要唯一的 `id`、显示名称 `name`、`apiBaseUrl` 和 `swaggerJsonUrl`。
 - `apiBaseUrl`：发送接口调试请求的绝对 HTTP(S) 服务器地址，可包含路径前缀。例如 `https://api.example.com/gateway` 调试 `/orders` 时会请求 `/gateway/orders`。不允许查询参数、账号密码或片段。OpenAPI 的 `servers` 和 Swagger 2.0 的 host/basePath 均不会覆盖此配置。
 - `swaggerJsonUrl`：访问 Swagger / OpenAPI JSON 文档的完整 HTTP(S) 地址，可带查询参数，也可与 `apiBaseUrl` 使用不同的服务器或路径。文档读取直接使用此地址，不再拼接其他地址；不允许账号密码或片段。
@@ -70,10 +74,10 @@ npm start
 - `styles`：导航标签、路径、摘要、Tag、参数和响应等界面文字样式。颜色支持单个 CSS 色值，也支持分别设置 `dark` 和 `light` 主题颜色。管理页提供颜色选择器、字号设置和恢复默认值操作。
 - `logDirectory`：日志目录；相对路径以配置文件所在目录为基准，默认 `./logs`。
 - `logRetentionDays`：按天保留日志的天数，支持 `1` 到 `3650`，默认 `7`。
-- `adminAccount`：管理登录账号，默认一次性生成 `admin` 加五位随机数字（允许前导零），重启后保持不变。可在配置文件中查看或修改；不允许空白账号、冒号或换行符。
-- `adminToken`：管理口令。创建默认配置时会生成随机口令；设为空字符串可关闭管理认证。
+- `adminAccount`：管理登录账号，默认一次性生成 `admin` 加五位随机数字（允许前导零），重启后保持不变。新生成的账号会在成功保存后输出到控制台。可在配置文件中查看或修改；不允许空白账号、冒号或换行符。
+- `adminToken`：管理口令。创建默认配置时会生成随机口令，成功保存后输出到控制台；重启时不会重复输出已有凭据。设为空字符串可关闭管理认证。
 
-开启认证时，`/admin` 需要同时输入管理账号和口令。管理页支持表单和 JSON 两种配置编辑方式，保存前会校验配置，成功后立即写入文件并生效，无需重启服务；浏览器中的配置也会自动同步。非空环境变量 `ADMIN_TOKEN` 优先于配置文件口令，账号仍取 `adminAccount`。配置接口不会返回账号和口令，管理页保存其他设置时会保留它们。登录凭据仅保存在页面内存中，退出或刷新后清除。
+开启认证时，`/admin` 需要同时输入管理账号和口令。管理页支持表单和 JSON 两种配置编辑方式，保存前会校验配置，成功后立即写入文件并生效，无需重启服务；浏览器中的配置也会自动同步。认证统一读取配置文件中的 `adminAccount` 和 `adminToken`。配置接口不会返回账号和口令，管理页保存其他设置时会保留它们。登录凭据仅保存在页面内存中，退出或刷新后清除。
 
 ### 连接模式
 
@@ -91,27 +95,41 @@ Token 和调试参数保存在当前浏览器中，并按服务和文档隔离�
 | `PORT` | `3000` | HTTP 监听端口 |
 | `HOST` | `0.0.0.0` | 监听地址 |
 | `SWAGGER_CONFIG` | `data/swagger-config.json` | 配置文件路径 |
-| `ADMIN_TOKEN` | 空 | 可选的管理口令覆盖值 |
-| `PROXY_TIMEOUT_MS` | `15000` | 上游代理超时时间，单位毫秒 |
 
 ## Docker
 
-Docker Compose 使用命名卷持久化配置和日志：
+镜像构建与部署分开执行。安装 Docker 和 Compose 插件后，先构建指定版本的镜像，再部署：
 
 ```bash
-docker compose up -d --build
+bash docker_build.sh 1.0.0
+bash docker_deploy.sh 1.0.0
 ```
 
-访问 `http://localhost:3000/` 和 `http://localhost:3000/admin`。执行 `docker compose down -v` 会同时删除持久化的配置和日志。
+`docker_build.sh` 只执行 `docker build`，由 Dockerfile 在镜像内安装依赖并构建前端。版本号后可追加 Docker 构建参数，例如 `bash docker_build.sh 1.0.1 --no-cache`。构建不会启动或更新容器。
+
+`docker_deploy.sh` 使用本地已有镜像，不执行构建或拉取。脚本会创建 `./data`，将目录及其内容的所有者设置为容器中的 `node` 用户（UID/GID 1000），启动服务并显示容器状态。部署前需要先构建或拉取对应镜像。后续部署或回滚到已有版本时，只需执行部署脚本，配置和日志会保留。
+
+两个脚本的默认镜像名称为 `nikita-swagger-ui`，默认版本为 `latest`。可通过 `IMAGE_NAME` 指定镜像仓库，通过 `IMAGE_TAG` 指定默认版本；命令行版本参数优先：
+
+```bash
+IMAGE_NAME=registry.example.com/team/swagger-ui bash docker_build.sh 1.0.0
+docker push registry.example.com/team/swagger-ui:1.0.0
+# 在部署服务器上执行：
+docker pull registry.example.com/team/swagger-ui:1.0.0
+IMAGE_NAME=registry.example.com/team/swagger-ui bash docker_deploy.sh 1.0.0
+```
+
+Compose 将项目中的 `./data` 挂载到容器的 `/data`。配置保存在 `./data/swagger-config.json`，日志默认保存在 `./data/logs`。首次创建时，生成的 `adminAccount` 和 `adminToken` 会输出到标准输出，可通过 `docker compose logs swagger-ui` 查看，也可直接查看配置文件；重启时不会重复输出已有凭据。访问 `http://localhost:3000/` 和 `http://localhost:3000/admin`；可通过 `PORT` 修改宿主机端口。执行 `docker compose down` 会停止服务，宿主机中的数据目录会保留。
+
+Compose 通过 `IMAGE_NAME` 和 `IMAGE_TAG` 引用镜像，不再包含构建配置。如果已经准备好数据目录权限，也可以直接执行 `IMAGE_TAG=1.0.0 docker compose up -d --no-build --pull never`。
 
 也可以使用宿主机目录运行镜像：
 
 ```bash
-docker build -t nikita-swagger-aggregator .
+bash docker_build.sh 1.0.0
 docker run -d --name swagger-ui -p 3000:3000 \
   -v /absolute/path/swagger-data:/data \
-  -e ADMIN_TOKEN=请替换为私有口令 \
-  nikita-swagger-aggregator
+  nikita-swagger-ui:1.0.0
 ```
 
 镜像以非 root 用户 `node`（UID 1000）运行，挂载的目录和文件需要允许该用户写入。

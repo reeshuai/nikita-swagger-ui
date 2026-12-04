@@ -26,11 +26,13 @@ npm run build
 npm start
 ```
 
+On Linux, macOS, or Git Bash, `bash build.sh` installs locked dependencies and builds the frontend from any working directory. Start the server afterward with `npm start`.
+
 The server hosts the UI, admin API, and upstream proxy on the same port.
 
 ## Configuration
 
-The default configuration file is `data/swagger-config.json`. If it does not exist, the server creates it with sample services, a randomly generated admin account, and an admin token. On startup, existing files without an account receive one. Legacy service `baseUrl` values become `apiBaseUrl`, and `baseUrl` plus `swaggerJsonPath` becomes a complete `swaggerJsonUrl`; an existing `apiBaseUrl` override is preserved. Other supported settings and login credentials are preserved. A legacy `swagger-config.json` in the project root is copied to `data/` on first startup when applicable.
+The default configuration file is `data/swagger-config.json`. If it does not exist, the server creates it with sample services, a randomly generated admin account, and an admin token. On startup, existing files without an account receive one, and a missing `proxyTimeoutMs` is saved as `15000`. Legacy service `baseUrl` values become `apiBaseUrl`, and `baseUrl` plus `swaggerJsonPath` becomes a complete `swaggerJsonUrl`; an existing `apiBaseUrl` override is preserved. Other supported settings and login credentials are preserved. A legacy `swagger-config.json` in the project root is copied to `data/` on first startup when applicable.
 
 Set `SWAGGER_CONFIG` to use a different file:
 
@@ -44,6 +46,7 @@ Example:
 ```json
 {
   "mode": "proxy",
+  "proxyTimeoutMs": 15000,
   "isShowLogo": false,
   "sidebarMaxWidth": "600px",
   "logDirectory": "./logs",
@@ -62,6 +65,7 @@ Example:
 ```
 
 - `mode`: `proxy` or `direct`; defaults to `proxy`.
+- `proxyTimeoutMs`: total upstream proxy request timeout in milliseconds, from `1` to `2147483647`; defaults to `15000`. Applies to document and API requests in proxy mode. Changes in the configuration file or admin page take effect on the next request without a restart.
 - `spes`: service list (`specs` is also accepted). Each service needs a unique `id`, a display `name`, an `apiBaseUrl`, and a `swaggerJsonUrl`.
 - `apiBaseUrl`: the absolute HTTP(S) server address used for API test requests, including any path prefix. For example, `https://api.example.com/gateway` with an operation at `/orders` sends requests to `/gateway/orders`. Queries, credentials, and fragments are not allowed. OpenAPI `servers` and Swagger 2.0 host/basePath values do not override this setting.
 - `swaggerJsonUrl`: the complete HTTP(S) URL of the Swagger/OpenAPI JSON document. It can include query parameters and use a different server or path from `apiBaseUrl`. It is fetched directly without appending or prefixing another address; credentials and fragments are not allowed.
@@ -70,10 +74,10 @@ Example:
 - `styles`: configurable text styles for navigation labels, paths, summaries, tags, parameters, and responses. Colors may be a single CSS color or separate `dark` and `light` values. The admin page provides color pickers, size controls, and a reset-to-default action.
 - `logDirectory`: log folder, relative to the configuration file unless absolute; defaults to `./logs`.
 - `logRetentionDays`: daily log retention from 1 to 3650 days; defaults to `7`.
-- `adminAccount`: admin login account, generated once as `admin` followed by five random digits (including leading zeros). It remains unchanged across restarts. Read or edit it in the configuration file; colons, line breaks, and blank accounts are not accepted.
-- `adminToken`: admin password. A random token is generated when the default configuration is created. Setting it to an empty string disables admin authentication.
+- `adminAccount`: admin login account, generated once as `admin` followed by five random digits (including leading zeros). It remains unchanged across restarts. Newly generated accounts are printed to the console after saving. Read or edit it in the configuration file; colons, line breaks, and blank accounts are not accepted.
+- `adminToken`: admin password. A random token is generated when the default configuration is created and printed to the console after saving. Existing credentials are not printed again on restart. Setting it to an empty string disables admin authentication.
 
-The `/admin` page requires both account and password when authentication is enabled. It supports both form-based and JSON configuration editing. Changes are validated and saved immediately without restarting the server. The browser synchronizes configuration changes automatically. `ADMIN_TOKEN`, when non-empty, overrides the password in the configuration file; the account still comes from `adminAccount`. Both credentials are excluded from configuration API responses and are preserved when saving UI settings. The login credentials stay in page memory and are cleared on logout or reload.
+The `/admin` page requires both account and password when authentication is enabled. It supports both form-based and JSON configuration editing. Changes are validated and saved immediately without restarting the server. The browser synchronizes configuration changes automatically. Authentication reads `adminAccount` and `adminToken` from the configuration file. Both credentials are excluded from configuration API responses and are preserved when saving UI settings. The login credentials stay in page memory and are cleared on logout or reload.
 
 ### Connection modes
 
@@ -91,27 +95,41 @@ Tokens and request parameters are stored in the current browser, scoped by servi
 | `PORT` | `3000` | HTTP listening port |
 | `HOST` | `0.0.0.0` | Listening address |
 | `SWAGGER_CONFIG` | `data/swagger-config.json` | Configuration file path |
-| `ADMIN_TOKEN` | empty | Optional admin-token override |
-| `PROXY_TIMEOUT_MS` | `15000` | Upstream proxy timeout in milliseconds |
 
 ## Docker
 
-Docker Compose persists configuration and logs in a named volume:
+Image builds and deployment are separate. With Docker and the Compose plugin installed, build a versioned image, then deploy it:
 
 ```bash
-docker compose up -d --build
+bash docker_build.sh 1.0.0
+bash docker_deploy.sh 1.0.0
 ```
 
-The service is available at `http://localhost:3000/` and `http://localhost:3000/admin`. Removing the volume with `docker compose down -v` also removes its persisted configuration and logs.
+`docker_build.sh` runs `docker build`; the Dockerfile installs dependencies and builds the frontend inside the image. It accepts additional Docker build options after the version, such as `bash docker_build.sh 1.0.1 --no-cache`. It does not start or update containers.
+
+`docker_deploy.sh` uses an existing local image without building or pulling it. It creates `./data`, assigns its contents to the container's `node` user (UID/GID 1000), starts the service, and displays container status. Build or pull the selected image before deploying. Re-run only the deployment script to deploy or roll back to an existing version while preserving configuration and logs.
+
+Both scripts default to image name `nikita-swagger-ui` and tag `latest`. Set `IMAGE_NAME` to use another image repository, and `IMAGE_TAG` to set a default version; a version argument takes precedence:
+
+```bash
+IMAGE_NAME=registry.example.com/team/swagger-ui bash docker_build.sh 1.0.0
+docker push registry.example.com/team/swagger-ui:1.0.0
+# On the deployment host:
+docker pull registry.example.com/team/swagger-ui:1.0.0
+IMAGE_NAME=registry.example.com/team/swagger-ui bash docker_deploy.sh 1.0.0
+```
+
+Compose mounts the project's `./data` directory at `/data`. Configuration is stored at `./data/swagger-config.json`, and logs default to `./data/logs`. On first creation, the generated `adminAccount` and `adminToken` are printed to standard output; view them with `docker compose logs swagger-ui` or read the configuration file. Existing credentials are not printed again on restart. The service is available at `http://localhost:3000/` and `http://localhost:3000/admin`; set `PORT` to change the host port. `docker compose down` stops the service and retains this host directory.
+
+Compose references the image using `IMAGE_NAME` and `IMAGE_TAG` and contains no build instructions. If directory permissions are already prepared, deploy directly with `IMAGE_TAG=1.0.0 docker compose up -d --no-build --pull never`.
 
 To run the image with a host data directory:
 
 ```bash
-docker build -t nikita-swagger-aggregator .
+bash docker_build.sh 1.0.0
 docker run -d --name swagger-ui -p 3000:3000 \
   -v /absolute/path/swagger-data:/data \
-  -e ADMIN_TOKEN=replace-with-a-private-token \
-  nikita-swagger-aggregator
+  nikita-swagger-ui:1.0.0
 ```
 
 The image runs as the non-root `node` user (UID 1000), so mounted files and directories must be writable by that user.

@@ -2,6 +2,8 @@ export const AGGREGATOR_PATH = '/api/aggregator'
 export const MIN_SIDEBAR_WIDTH = 260
 export const DEFAULT_UI_CONFIG = { isShowLogo: false, sidebarMaxWidth: '600px' }
 export const DEFAULT_LOG_CONFIG = { logDirectory: './logs', logRetentionDays: 7 }
+export const DEFAULT_PROXY_TIMEOUT_MS = 15000
+export const MAX_PROXY_TIMEOUT_MS = 2147483647
 export const DEFAULT_STYLE_CONFIG = {
   'group-label': { description: '侧边栏中每个 Tag 分组的标题。', color: { dark: '#e5e7eb', light: '#374151' }, 'font-size': '14px' },
   'tag-description': { description: '侧边栏 Tag 标题下方的描述文字。', color: { dark: '#9ca3af', light: '#6b7280' }, 'font-size': '11px' },
@@ -80,6 +82,10 @@ export function normalizeConfig(input) {
   }
   const mode = input.mode ?? 'proxy'
   if (!['proxy', 'direct'].includes(mode)) throw new Error('mode must be "proxy" or "direct"')
+  const proxyTimeoutMs = input.proxyTimeoutMs === undefined ? DEFAULT_PROXY_TIMEOUT_MS : input.proxyTimeoutMs
+  if (!Number.isSafeInteger(proxyTimeoutMs) || proxyTimeoutMs < 1 || proxyTimeoutMs > MAX_PROXY_TIMEOUT_MS) {
+    throw new Error(`proxyTimeoutMs must be an integer between 1 and ${MAX_PROXY_TIMEOUT_MS}`)
+  }
   const isShowLogo = input.isShowLogo ?? DEFAULT_UI_CONFIG.isShowLogo
   if (typeof isShowLogo !== 'boolean') throw new Error('isShowLogo must be a boolean')
   const width = input.sidebarMaxWidth ?? DEFAULT_UI_CONFIG.sidebarMaxWidth
@@ -115,5 +121,5 @@ export function normalizeConfig(input) {
     return { id, name, apiBaseUrl, swaggerJsonUrl }
   })
   const styles = normalizeStyles(input.styles)
-  return { mode, isShowLogo, sidebarMaxWidth: `${widthInPixels}px`, logDirectory: logDirectory.trim(), logRetentionDays, styles, spes }
+  return { mode, proxyTimeoutMs, isShowLogo, sidebarMaxWidth: `${widthInPixels}px`, logDirectory: logDirectory.trim(), logRetentionDays, styles, spes }
 }
