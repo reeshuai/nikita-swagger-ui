@@ -4,9 +4,9 @@ import { mkdtemp, readFile, writeFile, stat, readdir, rm } from 'node:fs/promise
 import os from 'node:os'
 import path from 'node:path'
 import { ConfigStore } from '../server/config-store.js'
-import { DEFAULT_STYLE_CONFIG, normalizeConfig, swaggerDocumentUrl } from '../shared/config.js'
+import { DEFAULT_STYLE_CONFIG, normalizeConfig } from '../shared/config.js'
 
-const settings = { mode: 'direct', isShowLogo: false, sidebarMaxWidth: '600px', logDirectory: './logs', logRetentionDays: 7, styles: DEFAULT_STYLE_CONFIG, spes: [{ id: 'one', name: 'One', baseUrl: 'http://localhost:8080', swaggerJsonPath: '/swagger.json' }] }
+const settings = { mode: 'direct', isShowLogo: false, sidebarMaxWidth: '600px', logDirectory: './logs', logRetentionDays: 7, styles: DEFAULT_STYLE_CONFIG, spes: [{ id: 'one', name: 'One', apiBaseUrl: 'http://localhost:8080', swaggerJsonUrl: 'http://localhost:8080/swagger.json' }] }
 
 async function fixture(t, options) {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'swagger-config-'))
@@ -56,12 +56,12 @@ test('rejects invalid modes, duplicate ids and unsafe URLs without replacing con
     ...[259, 0, -1, 600.5, Infinity, NaN, true, {}, '600', 'auto', '50%', '600.5px'].map(sidebarMaxWidth => ({ ...settings, sidebarMaxWidth })),
     { ...settings, spes: [settings.spes[0], settings.spes[0]] },
     { ...settings, spes: [{ ...settings.spes[0], id: '../path' }] },
-    { ...settings, spes: [{ ...settings.spes[0], baseUrl: 'file:///etc/passwd' }] },
-    { ...settings, spes: [{ ...settings.spes[0], baseUrl: 'http://user:secret@example.com' }] },
-    { ...settings, spes: [{ ...settings.spes[0], baseUrl: 'http://example.com?key=1' }] },
+    ...['', '/api', '//example.com', 'file:///etc/passwd', 'http://user:secret@example.com', 'http://example.com?key=1', 'https://example.com#fragment'].map(apiBaseUrl => ({
+      ...settings, spes: [{ ...settings.spes[0], apiBaseUrl }],
+    })),
     { ...settings, spes: [{ id: 'one', url: 'http://example.com/swagger.json' }] },
-    ...['', 'https://other.test/swagger.json', '//other.test/swagger.json', '../swagger.json', '/%2e%2e/swagger.json', '/swagger.json#fragment', '/foo\\bar', '/%5cother', '/%invalid'].map(swaggerJsonPath => ({
-      ...settings, spes: [{ ...settings.spes[0], swaggerJsonPath }],
+    ...['', '/swagger.json', '//other.test/swagger.json', '../swagger.json', 'file:///swagger.json', 'ftp://example.com/swagger.json', 'https://user:secret@example.com/swagger.json', 'https://example.com/swagger.json#fragment', 'http://example.com:invalid/swagger.json'].map(swaggerJsonUrl => ({
+      ...settings, spes: [{ ...settings.spes[0], swaggerJsonUrl }],
     })),
   ]) assert.throws(() => store.save(invalid))
   assert.deepEqual(await store.get(), original)
@@ -81,16 +81,16 @@ test('persists logo visibility and sidebar width in pixels through snapshots and
   assert.deepEqual((await restarted.initialize()), { ...expected, adminAccount, adminToken })
 })
 
-test('joins base URL and Swagger path while preserving prefixes and document query parameters', () => {
+test('normalizes independent API and Swagger URLs while preserving document query parameters', () => {
   const normalized = normalizeConfig({
     mode: 'proxy',
-    spes: [{ id: 'one', baseUrl: 'https://example.com/gateway/', swaggerJsonPath: 'swagger/v1/swagger.json?key=1&x=2' }],
+    spes: [{ id: 'one', apiBaseUrl: 'https://api.example.com/gateway/', swaggerJsonUrl: 'https://docs.example.com/swagger/v1/swagger.json?key=1&x=2' }],
   }).spes[0]
-  assert.equal(normalized.baseUrl, 'https://example.com/gateway')
-  assert.equal(normalized.swaggerJsonPath, '/swagger/v1/swagger.json?key=1&x=2')
-  assert.equal(swaggerDocumentUrl(normalized), 'https://example.com/gateway/swagger/v1/swagger.json?key=1&x=2')
+  assert.equal(normalized.apiBaseUrl, 'https://api.example.com/gateway')
+  assert.equal(normalized.swaggerJsonUrl, 'https://docs.example.com/swagger/v1/swagger.json?key=1&x=2')
   assert.equal(Object.hasOwn(normalized, 'url'), false)
-  assert.equal(swaggerDocumentUrl({ ...normalized, swaggerJsonPath: '/swagger.json' }), 'https://example.com/gateway/swagger.json')
+  assert.equal(Object.hasOwn(normalized, 'baseUrl'), false)
+  assert.equal(Object.hasOwn(normalized, 'swaggerJsonPath'), false)
 })
 
 test('rejects concurrent stale saves, accepts a later save after a conflict', async t => {
@@ -149,17 +149,43 @@ test('preserves private admin credentials on public config saves and excludes th
   }
 })
 
-test('migrates a legacy config once, persists its account and removes the duplicate base URL', async t => {
+test('migrates legacy service addresses once and persists the generated account', async t => {
   const { file } = await fixture(t)
   await writeFile(file, JSON.stringify({
     ...settings,
     adminToken: 'existing-secret',
-    spes: [{ ...settings.spes[0], apiBaseUrl: 'https://legacy.example.com/api' }],
+    spes: [{ id: 'one', name: 'One', baseUrl: 'http://localhost:8080/gateway/', swaggerJsonPath: 'swagger.json?key=1&x=2' }],
   }))
   const migrated = await new ConfigStore(file).initialize()
   assert.match(migrated.adminAccount, /^admin\d{5}$/)
   assert.equal(migrated.adminToken, 'existing-secret')
-  assert.deepEqual(migrated.spes, settings.spes)
+  assert.deepEqual(migrated.spes, [{
+    id: 'one', name: 'One', apiBaseUrl: 'http://localhost:8080/gateway',
+    swaggerJsonUrl: 'http://localhost:8080/gateway/swagger.json?key=1&x=2',
+  }])
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), migrated)
   assert.deepEqual(await new ConfigStore(file).initialize(), migrated)
+})
+
+test('preserves an existing API override and credentials while migrating an older document path', async t => {
+  const { file } = await fixture(t)
+  await writeFile(file, JSON.stringify({
+    ...settings,
+    adminAccount: 'admin54321',
+    adminToken: 'existing-secret',
+    spes: [{
+      id: 'one', baseUrl: 'https://docs.example.com/prefix',
+      apiBaseUrl: 'https://api.example.com/gateway', swaggerJsonPath: '/swagger.json?key=1',
+    }],
+  }))
+  const migrated = await new ConfigStore(file).initialize()
+  assert.equal(migrated.adminAccount, 'admin54321')
+  assert.equal(migrated.adminToken, 'existing-secret')
+  assert.deepEqual(migrated.spes, [{
+    id: 'one', name: 'one', apiBaseUrl: 'https://api.example.com/gateway',
+    swaggerJsonUrl: 'https://docs.example.com/prefix/swagger.json?key=1',
+  }])
+  const content = await readFile(file, 'utf8')
+  await new ConfigStore(file).initialize()
+  assert.equal(await readFile(file, 'utf8'), content)
 })

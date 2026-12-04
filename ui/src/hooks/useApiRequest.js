@@ -2,7 +2,7 @@ import { useState, useCallback, useEffect, useRef } from 'react'
 import { buildRequestUrl, buildRequestHeaders, formEntries, requestContentType } from '../utils/request'
 import { proxyUrl } from '../utils/aggregator'
 
-export function useApiRequest({ authToken, spec, mode, baseUrl } = {}) {
+export function useApiRequest({ authToken, spec, mode, apiBaseUrl } = {}) {
   const [loading, setLoading] = useState(false)
   const [responseData, setResponseData] = useState(null)
   const activeRequest = useRef(null)
@@ -29,7 +29,7 @@ export function useApiRequest({ authToken, spec, mode, baseUrl } = {}) {
           options.body = requestBody
         }
       }
-      const target = buildRequestUrl(baseUrl, path, groupedParams, paramValues)
+      const target = buildRequestUrl(apiBaseUrl, path, groupedParams, paramValues)
       const response = await fetch(proxyUrl(spec, mode, target), options)
       const text = await response.text()
       let data = text
@@ -45,7 +45,7 @@ export function useApiRequest({ authToken, spec, mode, baseUrl } = {}) {
       clearTimeout(timeout)
       if (activeRequest.current === controller) setLoading(false)
     }
-  }, [authToken, spec, mode, baseUrl])
+  }, [authToken, spec, mode, apiBaseUrl])
   const clearResponse = useCallback(() => setResponseData(null), [])
   return { loading, responseData, sendRequest, clearResponse }
 }

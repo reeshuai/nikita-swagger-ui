@@ -30,8 +30,9 @@ The frontend build is written to `ui/dist/`. `npm start` at the repository root 
 ## Configuration
 
 The UI loads services and appearance settings from the Node.js configuration API.
-Each service uses one `baseUrl` for documentation and test requests. The
-`swaggerJsonPath` is appended to it to locate the Swagger/OpenAPI document.
+Each service uses `apiBaseUrl` as its API request server address and
+`swaggerJsonUrl` as the complete Swagger/OpenAPI document URL. These addresses
+are independent and can point to different servers.
 
 Admin login uses the private `adminAccount` and `adminToken` from the server
 configuration file. Theme, sidebar width, test-panel state, and per-service API

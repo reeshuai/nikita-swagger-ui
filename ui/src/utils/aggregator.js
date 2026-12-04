@@ -1,4 +1,4 @@
-import { AGGREGATOR_PATH, swaggerDocumentUrl } from '../../../shared/config.js'
+import { AGGREGATOR_PATH } from '../../../shared/config.js'
 
 export const HTTP_METHODS = new Set(['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'])
 
@@ -20,7 +20,7 @@ export function writeStorage(key, value) {
 }
 
 export function documentUrl(spec, mode) {
-  const source = swaggerDocumentUrl(spec)
+  const source = spec.swaggerJsonUrl
   return mode === 'direct' ? source : `${AGGREGATOR_PATH}/specs/${encodeURIComponent(spec.id)}/document?source=${encodeURIComponent(source)}`
 }
 

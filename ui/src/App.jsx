@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { PanelLeft, RefreshCw, Network, Radio, LoaderCircle } from 'lucide-react'
-import { AGGREGATOR_PATH, DEFAULT_UI_CONFIG, MIN_SIDEBAR_WIDTH, normalizeConfig, swaggerDocumentUrl } from '../../shared/config.js'
+import { AGGREGATOR_PATH, DEFAULT_UI_CONFIG, MIN_SIDEBAR_WIDTH, normalizeConfig } from '../../shared/config.js'
 import { documentUrl, parseEndpoints, readStorage, writeStorage } from './utils/aggregator'
 import { normalizeDocument } from './utils/document'
 import Sidebar from './components/Sidebar'
@@ -34,7 +34,7 @@ function App() {
   const effectiveSidebarWidth = Math.max(MIN_SIDEBAR_WIDTH, Math.min(sidebarMaxWidth, sidebarWidth))
   const spec = config?.spes.find(item => item.id === selectedId) || config?.spes[0] || null
   const mode = config?.mode || 'proxy'
-  const source = spec ? swaggerDocumentUrl(spec) : ''
+  const source = spec?.swaggerJsonUrl || ''
   const scope = spec ? `${spec.id}:${source}` : ''
   const authToken = tokens[scope] || ''
   const documentKey = `${scope}:${mode}:${documentRevision}:${authToken}`

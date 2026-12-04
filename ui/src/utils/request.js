@@ -2,12 +2,12 @@ function hasValue(value) {
   return value !== undefined && value !== null && value !== ''
 }
 
-export function buildRequestUrl(baseUrl, path, groupedParams, paramValues) {
+export function buildRequestUrl(apiBaseUrl, path, groupedParams, paramValues) {
   const fullPath = path.replace(/\{([^}]+)\}/g, (_, key) => {
     const value = paramValues[`path_${key}`]
     return hasValue(value) ? encodeURIComponent(value) : `{${key}}`
   })
-  const url = `${baseUrl.replace(/\/$/, '')}/${fullPath.replace(/^\/+/, '')}`
+  const url = `${apiBaseUrl.replace(/\/$/, '')}/${fullPath.replace(/^\/+/, '')}`
   const query = new URLSearchParams()
   for (const param of groupedParams.query || []) {
     const schema = param.resolvedSchema || param.schema

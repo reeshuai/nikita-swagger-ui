@@ -33,8 +33,10 @@ export class ConfigStore {
     }
     const stored = JSON.parse(await readFile(this.file, 'utf8'))
     const missingAccount = !Object.hasOwn(stored, 'adminAccount')
-    const hasLegacyBaseUrl = (stored.spes ?? stored.specs)?.some(entry => Object.hasOwn(entry, 'apiBaseUrl'))
-    if (missingAccount || hasLegacyBaseUrl) {
+    const hasLegacyServiceFields = (stored.spes ?? stored.specs)?.some(entry => entry && (
+      Object.hasOwn(entry, 'baseUrl') || Object.hasOwn(entry, 'swaggerJsonPath')
+    ))
+    if (missingAccount || hasLegacyServiceFields) {
       await this.save({ ...stored, adminAccount: missingAccount ? createAdminAccount() : stored.adminAccount })
     }
     return this.get()

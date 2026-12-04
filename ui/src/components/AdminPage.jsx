@@ -281,7 +281,7 @@ function AdminPage() {
                   <button type="button" role="tab" aria-selected={view === 'json'} onClick={() => changeView('json')}><Code size={15} />JSON</button>
                 </div>
                 {view === 'list' && <button className="admin-button" type="button" onClick={() => {
-                  setConfig(previous => ({ ...previous, spes: [...previous.spes, { id: '', name: '', baseUrl: '', swaggerJsonPath: '/swagger/v1/swagger.json' }] }))
+                  setConfig(previous => ({ ...previous, spes: [...previous.spes, { id: '', name: '', apiBaseUrl: '', swaggerJsonUrl: '' }] }))
                   setMessage(null)
                 }}><Plus size={15} />添加服务</button>}
               </div>
@@ -290,13 +290,13 @@ function AdminPage() {
               <textarea className="admin-json" aria-label="JSON 配置" spellCheck={false} value={json} onChange={event => { setJson(event.target.value); setMessage(null) }} />
             ) : (
               <div className="admin-service-list">
-                <div className="admin-table-heading"><span>服务 ID</span><span>显示名称</span><span>服务基础地址</span><span>Swagger JSON 路径</span><span /></div>
+                <div className="admin-table-heading"><span>服务 ID</span><span>显示名称</span><span>接口请求地址</span><span>Swagger JSON 地址</span><span /></div>
                 {config.spes.map((service, index) => (
                   <div className="admin-service-row" key={index}>
                     <label><span className="mobile-field-label">服务 ID</span><input aria-label={`服务 ID ${index + 1}`} value={service.id} onChange={event => updateService(index, 'id', event.target.value)} required pattern="[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}" /></label>
                     <label><span className="mobile-field-label">显示名称</span><input aria-label={`显示名称 ${index + 1}`} value={service.name} onChange={event => updateService(index, 'name', event.target.value)} /></label>
-                    <label><span className="mobile-field-label">服务基础地址</span><input aria-label={`服务基础地址 ${index + 1}`} type="url" value={service.baseUrl} onChange={event => updateService(index, 'baseUrl', event.target.value)} placeholder="https://api.example.com" required /></label>
-                    <label><span className="mobile-field-label">Swagger JSON 路径</span><input aria-label={`Swagger JSON 路径 ${index + 1}`} value={service.swaggerJsonPath} onChange={event => updateService(index, 'swaggerJsonPath', event.target.value)} placeholder="/swagger/v1/swagger.json" required /></label>
+                    <label><span className="mobile-field-label">接口请求地址</span><input aria-label={`接口请求地址 ${index + 1}`} type="url" value={service.apiBaseUrl} onChange={event => updateService(index, 'apiBaseUrl', event.target.value)} placeholder="https://api.example.com/gateway" required /></label>
+                    <label><span className="mobile-field-label">Swagger JSON 地址</span><input aria-label={`Swagger JSON 地址 ${index + 1}`} type="url" value={service.swaggerJsonUrl} onChange={event => updateService(index, 'swaggerJsonUrl', event.target.value)} placeholder="https://docs.example.com/swagger/v1/swagger.json" required /></label>
                     <button className="icon-button danger" type="button" title="删除服务" aria-label={`删除服务 ${index + 1}`} onClick={() => { setConfig(previous => ({ ...previous, spes: previous.spes.filter((_, position) => position !== index) })); setMessage(null) }}><Trash2 size={16} /></button>
                   </div>
                 ))}

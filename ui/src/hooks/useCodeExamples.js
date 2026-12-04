@@ -6,7 +6,7 @@ export function useCodeExamples({
   requestBody,
   paramValues,
   groupedParams,
-  baseUrl,
+  apiBaseUrl,
   multipartSchema,
   requestBodySchema,
   op,
@@ -19,7 +19,7 @@ export function useCodeExamples({
 
     // Check if this is a multipart request
     const isMultipartRequest = !!op?.requestBody?.content?.['multipart/form-data']
-    const url = buildRequestUrl(baseUrl, path, groupedParams, paramValues)
+    const url = buildRequestUrl(apiBaseUrl, path, groupedParams, paramValues)
 
     // Build headers
     const requestHeaders = buildRequestHeaders(groupedParams, paramValues, authToken, isMultipartRequest ? '' : requestContentType(op))
@@ -300,7 +300,7 @@ fetch(url, options)
     }
 
     return { curl, java, go: goCode, nodejs, python }
-  }, [method, path, requestBody, paramValues, groupedParams, baseUrl, multipartSchema, requestBodySchema, op, authToken])
+  }, [method, path, requestBody, paramValues, groupedParams, apiBaseUrl, multipartSchema, requestBodySchema, op, authToken])
 }
 
 export default useCodeExamples

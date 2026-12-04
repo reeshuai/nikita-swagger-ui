@@ -39,7 +39,7 @@ async function fixture(t, { mode = 'proxy', adminToken = '', timeoutMs = 2000 } 
   t.after(() => rm(directory, { recursive: true, force: true }))
   const store = new ConfigStore(path.join(directory, 'config.json'))
   await store.initialize()
-  await store.save({ mode, adminAccount: 'admin12345', adminToken: '', spes: [{ id: 'one', name: 'One', baseUrl: target, swaggerJsonPath: '/swagger.json?key=1' }] })
+  await store.save({ mode, adminAccount: 'admin12345', adminToken: '', spes: [{ id: 'one', name: 'One', apiBaseUrl: target, swaggerJsonUrl: `${target}/swagger.json?key=1` }] })
   const app = createApp({ store, adminToken, timeoutMs })
   const base = await listen(t, http.createServer(app))
   const proxy = url => `${base}/api/aggregator/specs/one/request?url=${encodeURIComponent(url)}`
@@ -58,11 +58,11 @@ test('proxies Swagger document including its original query and auth header', as
   assert.equal(response.headers.get('set-cookie'), null)
 })
 
-test('proxies documents under a base URL prefix and rejects requests for a stale Swagger path', async t => {
+test('fetches the complete Swagger URL and rejects requests for a stale document URL', async t => {
   const { base, store, target } = await fixture(t)
   const config = await store.get()
-  config.spes[0].baseUrl = `${target}/gateway`
-  config.spes[0].swaggerJsonPath = '/swagger/v1/swagger.json?key=2'
+  config.spes[0].apiBaseUrl = `${target}/api`
+  config.spes[0].swaggerJsonUrl = `${target}/gateway/swagger/v1/swagger.json?key=2`
   await store.save(config)
   const document = `${base}/api/aggregator/specs/one/document`
   assert.equal((await (await fetch(document)).json()).url, '/gateway/swagger/v1/swagger.json?key=2')
@@ -108,14 +108,24 @@ test('rejects unknown services, unregistered origins, non-HTTP URLs and proxy ca
   assert.equal((await fetch(proxy(`${target}/`))).status, 409)
 })
 
-test('uses only baseUrl and rejects a legacy override origin', async t => {
-  const { proxy, store } = await fixture(t)
-  const other = await listen(t, http.createServer((req, res) => res.end('other service')))
+test('keeps the document origin separate from the API proxy allowlist', async t => {
+  const { base, target, proxy, store } = await fixture(t)
+  const other = await listen(t, http.createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ url: req.url, authorization: req.headers.authorization }))
+  }))
   const config = await store.get()
-  config.spes[0].apiBaseUrl = other
+  config.spes[0].swaggerJsonUrl = `${other}/docs/swagger.json?key=a%2Fb&x=1&x=2`
   await store.save(config)
-  assert.equal(Object.hasOwn((await store.get()).spes[0], 'apiBaseUrl'), false)
+  const document = await (await fetch(`${base}/api/aggregator/specs/one/document`, {
+    headers: { Authorization: 'Bearer document-token' },
+  })).json()
+  assert.equal(document.url, '/docs/swagger.json?key=a%2Fb&x=1&x=2')
+  assert.equal(document.authorization, 'Bearer document-token')
   assert.equal((await fetch(proxy(`${other}/api`))).status, 403)
+  assert.equal((await fetch(proxy(`${target}/api`))).status, 200)
+  const source = encodeURIComponent(`${other}/docs/swagger.json?key=changed`)
+  assert.equal((await fetch(`${base}/api/aggregator/specs/one/document?source=${source}`)).status, 409)
 })
 
 test('returns a bounded timeout for an unresponsive upstream', async t => {

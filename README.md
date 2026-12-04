@@ -30,7 +30,7 @@ The server hosts the UI, admin API, and upstream proxy on the same port.
 
 ## Configuration
 
-The default configuration file is `data/swagger-config.json`. If it does not exist, the server creates it with sample services, a randomly generated admin account, and an admin token. On startup, existing files without an account receive one, and obsolete service `apiBaseUrl` fields are removed. Other supported settings are preserved. A legacy `swagger-config.json` in the project root is copied to `data/` on first startup when applicable.
+The default configuration file is `data/swagger-config.json`. If it does not exist, the server creates it with sample services, a randomly generated admin account, and an admin token. On startup, existing files without an account receive one. Legacy service `baseUrl` values become `apiBaseUrl`, and `baseUrl` plus `swaggerJsonPath` becomes a complete `swaggerJsonUrl`; an existing `apiBaseUrl` override is preserved. Other supported settings and login credentials are preserved. A legacy `swagger-config.json` in the project root is copied to `data/` on first startup when applicable.
 
 Set `SWAGGER_CONFIG` to use a different file:
 
@@ -54,16 +54,17 @@ Example:
     {
       "id": "orders",
       "name": "Orders API",
-      "baseUrl": "https://api.example.com/gateway",
-      "swaggerJsonPath": "/swagger/v1/swagger.json"
+      "apiBaseUrl": "https://api.example.com/gateway",
+      "swaggerJsonUrl": "https://docs.example.com/swagger/v1/swagger.json"
     }
   ]
 }
 ```
 
 - `mode`: `proxy` or `direct`; defaults to `proxy`.
-- `spes`: service list (`specs` is also accepted). Each service needs a unique `id`, a display `name`, an absolute HTTP(S) `baseUrl`, and a `swaggerJsonPath`. The Swagger path is appended to the base URL, including any path prefix. Query parameters are allowed on the Swagger path.
-- `baseUrl`: the single base address for both documentation and test requests. For example, `https://api.example.com/gateway` with `/swagger.json` loads `/gateway/swagger.json`, and an operation at `/orders` sends requests to `/gateway/orders`. OpenAPI `servers` and Swagger 2.0 host/basePath values do not override this setting.
+- `spes`: service list (`specs` is also accepted). Each service needs a unique `id`, a display `name`, an `apiBaseUrl`, and a `swaggerJsonUrl`.
+- `apiBaseUrl`: the absolute HTTP(S) server address used for API test requests, including any path prefix. For example, `https://api.example.com/gateway` with an operation at `/orders` sends requests to `/gateway/orders`. Queries, credentials, and fragments are not allowed. OpenAPI `servers` and Swagger 2.0 host/basePath values do not override this setting.
+- `swaggerJsonUrl`: the complete HTTP(S) URL of the Swagger/OpenAPI JSON document. It can include query parameters and use a different server or path from `apiBaseUrl`. It is fetched directly without appending or prefixing another address; credentials and fragments are not allowed.
 - `isShowLogo`: whether to show the logo row in the documentation sidebar; defaults to `false`.
 - `sidebarMaxWidth`: maximum resizable sidebar width; defaults to `"600px"` and has a minimum of `260px`.
 - `styles`: configurable text styles for navigation labels, paths, summaries, tags, parameters, and responses. Colors may be a single CSS color or separate `dark` and `light` values. The admin page provides color pickers, size controls, and a reset-to-default action.
@@ -79,7 +80,7 @@ The `/admin` page requires both account and password when authentication is enab
 - `proxy`: the Node.js server fetches API documents and forwards test requests. The host/container running Node.js must be able to reach upstream services.
 - `direct`: the browser connects to upstream services. They must be reachable from the user's browser and allow cross-origin requests.
 
-Both modes use the configured `baseUrl` for test requests. Swagger 2.0 documents are upgraded to OpenAPI 3.0. In proxy mode, requests are restricted to the origin of that service's `baseUrl`.
+Both modes read documents from `swaggerJsonUrl` and use `apiBaseUrl` for test requests. Swagger 2.0 documents are upgraded to OpenAPI 3.0. In proxy mode, API requests are restricted to the origin of that service's `apiBaseUrl`; the document server is accessed only through the configured document URL.
 
 Tokens and request parameters are stored in the current browser, scoped by service and document.
 

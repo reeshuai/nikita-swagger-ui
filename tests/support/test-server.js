@@ -65,16 +65,19 @@ const mocks = http.createServer(async (req, res) => {
 })
 await new Promise(resolve => mocks.listen(0, '127.0.0.1', resolve))
 const origin = `http://127.0.0.1:${mocks.address().port}`
+const documents = http.createServer(mocks.listeners('request')[0])
+await new Promise(resolve => documents.listen(0, '127.0.0.1', resolve))
+const documentOrigin = `http://127.0.0.1:${documents.address().port}`
 const store = new ConfigStore(path.join(temporary, 'swagger-config.json'))
 await store.initialize()
 await store.save({
   mode: 'proxy',
   adminToken: '',
   spes: [
-    { id: 'visa-api', name: '10060-入境签证-visa-api', baseUrl: origin, swaggerJsonPath: '/visa/swagger.json' },
-    { id: 'product-api', name: '10040-产品服务-product-api', baseUrl: origin, swaggerJsonPath: '/product/swagger.json' },
-    { id: 'broken-api', name: 'Unavailable service', baseUrl: origin, swaggerJsonPath: '/broken/swagger.json' },
-    { id: 'slow-api', name: 'Slow service', baseUrl: origin, swaggerJsonPath: '/slow/swagger.json' },
+    { id: 'visa-api', name: '10060-入境签证-visa-api', apiBaseUrl: origin, swaggerJsonUrl: `${documentOrigin}/visa/swagger.json` },
+    { id: 'product-api', name: '10040-产品服务-product-api', apiBaseUrl: origin, swaggerJsonUrl: `${documentOrigin}/product/swagger.json` },
+    { id: 'broken-api', name: 'Unavailable service', apiBaseUrl: origin, swaggerJsonUrl: `${documentOrigin}/broken/swagger.json` },
+    { id: 'slow-api', name: 'Slow service', apiBaseUrl: origin, swaggerJsonUrl: `${documentOrigin}/slow/swagger.json` },
   ],
 })
 const app = createApp({ store, staticDir: path.join(root, 'ui/dist') })
@@ -91,6 +94,8 @@ const shutdown = () => {
   protectedServer.closeAllConnections()
   mocks.close()
   mocks.closeAllConnections()
+  documents.close()
+  documents.closeAllConnections()
   rm(temporary, { recursive: true, force: true }).finally(() => process.exit(0))
 }
 process.on('SIGTERM', shutdown)
