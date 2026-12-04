@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { PanelLeft, PanelRightClose, PanelRightOpen, RefreshCw, Network, Radio, LoaderCircle, Lock, Sun, Moon, Settings, Download } from 'lucide-react'
+import { PanelLeft, PanelRightClose, PanelRightOpen, RefreshCw, Network, Radio, LoaderCircle, Lock, Sun, Moon, Settings, Download, Server, FileJson } from 'lucide-react'
 import { AGGREGATOR_PATH, DEFAULT_UI_CONFIG, MIN_SIDEBAR_WIDTH, normalizeConfig } from '../../shared/config.js'
 import { documentUrl, parseEndpoints, readStorage, writeStorage } from './utils/aggregator'
 import { normalizeDocument } from './utils/document'
@@ -155,7 +155,14 @@ function App() {
           <div className="workspace-service">
             <div className="workspace-service-information">
               <span className="workspace-service-name" title={spec?.name}>{spec?.name || 'Swagger Aggregator'}</span>
-              <span className="workspace-service-url" title={source}>{source || '服务文档聚合'}</span>
+              <div className="workspace-service-addresses">
+                {spec?.apiBaseUrl && <span className="workspace-service-address" title={`接口请求地址：${spec.apiBaseUrl}`} aria-label="接口请求地址">
+                  <Server size={12} aria-hidden="true" /><span className="request-server">{spec.apiBaseUrl}</span>
+                </span>}
+                <span className="workspace-service-address" title={source ? `Swagger JSON 地址：${source}` : '服务文档聚合'} aria-label="Swagger JSON 地址">
+                  <FileJson size={12} aria-hidden="true" /><span className="workspace-service-url">{source || '服务文档聚合'}</span>
+                </span>
+              </div>
             </div>
             <div className="workspace-service-mode" title={mode === 'proxy' ? 'Node.js Proxy' : 'Browser Direct'}>
               <span className={`connection-mode ${mode}`}>{mode === 'proxy' ? <Network size={13} /> : <Radio size={13} />}{mode === 'proxy' ? '代理模式' : '直连模式'}</span>
