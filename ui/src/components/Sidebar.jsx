@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect, useRef } from 'react'
 import { Terminal, Server, ChevronDown, Search, X, LoaderCircle, RefreshCw, AlertCircle, ChevronsDownUp, ChevronsUpDown, Copy, Check } from 'lucide-react'
 import { configuredTextStyle } from '../utils/configuredStyle'
 import { copyText } from '../utils/clipboard'
+import CopyButton from './CopyButton'
 import './Sidebar.scss'
 
 function Sidebar({ endpoints, selectedEndpoint, onSelectEndpoint, apiInfo, width, isShowLogo, logoText, specs, selectedSpec, onSelectSpec, loading, configLoading, hasApiData, error, onRetry, tags = [], styles, theme }) {
@@ -111,12 +112,15 @@ function Sidebar({ endpoints, selectedEndpoint, onSelectEndpoint, apiInfo, width
             <div className="no-results">{searchTerm ? '没有匹配的接口' : '文档中暂无接口'}</div>
           ) : Object.entries(groupedEndpoints).map(([group, entries]) => (
             <div key={group} className={`nav-group${entries.some(endpoint => `${endpoint.method} ${endpoint.path}` === selectedEndpoint) ? ' has-active-endpoint' : ''}`}>
-              <button type="button" className="nav-group-heading" aria-expanded={!collapsedGroups.has(group)} onClick={() => toggleGroup(group)}>
-                <span className="group-label" title={group} style={configuredTextStyle(styles, 'group-label', theme)}>{group}</span>
-                {tagDescriptions.get(group) && <span className="tag-description" title={tagDescriptions.get(group)} style={configuredTextStyle(styles, 'tag-description', theme)}>{tagDescriptions.get(group)}</span>}
-                <span className="group-count">{entries.length}</span>
-                <ChevronDown size={14} className={`nav-group-chevron ${collapsedGroups.has(group) ? 'collapsed' : ''}`} />
-              </button>
+              <div className="nav-group-heading">
+                <button type="button" className="nav-group-toggle" aria-expanded={!collapsedGroups.has(group)} onClick={() => toggleGroup(group)}>
+                  <span className="group-label" title={group} style={configuredTextStyle(styles, 'group-label', theme)}>{group}</span>
+                  {tagDescriptions.get(group) && <span className="tag-description" title={tagDescriptions.get(group)} style={configuredTextStyle(styles, 'tag-description', theme)}>{tagDescriptions.get(group)}</span>}
+                  <span className="group-count">{entries.length}</span>
+                  <ChevronDown size={14} className={`nav-group-chevron ${collapsedGroups.has(group) ? 'collapsed' : ''}`} />
+                </button>
+                <CopyButton className="nav-copy-tag" text={[group, tagDescriptions.get(group)].filter(Boolean).join('\n')} label={`复制标签及描述 ${group}`} />
+              </div>
               {!collapsedGroups.has(group) && <div className="nav-group-content">
                 {entries.map(endpoint => {
                 const key = `${endpoint.method} ${endpoint.path}`
