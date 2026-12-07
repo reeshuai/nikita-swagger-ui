@@ -4,6 +4,23 @@ function hasValue(value) {
   return value !== undefined && value !== null && value !== ''
 }
 
+export function formatRequestParams(paramValues, location) {
+  const result = {}
+  for (const [key, value] of Object.entries(paramValues)) {
+    const separator = key.indexOf('_')
+    if (separator < 0 || value === undefined) continue
+    const group = key.slice(0, separator)
+    const name = key.slice(separator + 1)
+    if (location) {
+      if (group === location) result[name] = value
+    } else if (group !== 'body') {
+      ;(result[group] ||= {})[name] = value
+    }
+  }
+  return JSON.stringify(result, (_key, value) =>
+    typeof File !== 'undefined' && value instanceof File ? value.name : value, 2)
+}
+
 export function defaultParamValues(groupedParams, formSchema) {
   const values = {}
   const exampleValue = (schema, parameter = {}) => parameter.default ?? schema?.default

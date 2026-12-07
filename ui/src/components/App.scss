@@ -45,7 +45,6 @@
 .workspace-service-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-service-addresses { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .workspace-service-address { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; color: var(--text-tertiary); }
-.workspace-service-address > svg { flex-shrink: 0; }
 .workspace-service-address .copy-button {
   flex-basis: 16px; width: 16px; height: 16px;
   > svg { width: 11px; height: 11px; }
@@ -66,6 +65,22 @@
   &:disabled { opacity: .5; cursor: default; }
 }
 .mobile-navigation { display: none; }
+.sidebar-toggle-rail { position: relative; flex: 0 0 0; z-index: 5; }
+.sidebar-toggle {
+  position: absolute; top: 14px; left: -12px;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 28px; padding: 0;
+  border: 1px solid var(--border-primary); border-radius: 5px;
+  background: var(--surface-bg); color: var(--text-secondary); cursor: pointer;
+  &:hover { background: var(--input-bg); color: var(--text-primary); }
+  &:focus-visible { outline: 2px solid var(--accent-info); outline-offset: 2px; }
+}
+@media (min-width: 761px) {
+  .aggregator-app.sidebar-collapsed > .sidebar,
+  .aggregator-app.sidebar-collapsed > .resize-handle { display: none; }
+  .sidebar-collapsed .sidebar-toggle-rail { flex-basis: 24px; border-right: 1px solid var(--border-primary); }
+  .sidebar-collapsed .sidebar-toggle { left: 0; }
+}
 .sidebar-backdrop { display: none; }
 .document-loading { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 16px; color: var(--text-tertiary); font-size: 13px; }
 .spin { animation: aggregator-spin 1s linear infinite; }
@@ -96,6 +111,7 @@
   .workspace-service-actions { grid-column: 1 / -1; justify-content: flex-end; flex-wrap: wrap; }
 }
 @media (max-width: 760px) {
+  .sidebar-toggle-rail { display: none; }
   .aggregator-app .sidebar { display: none; }
   .aggregator-app .resize-handle { display: none; }
   .mobile-navigation { display: inline-flex; }

@@ -1,10 +1,13 @@
 import { useState, useEffect, useRef } from 'react'
-import { X, RefreshCw, Save } from 'lucide-react'
+import { X, RefreshCw, Save, Trash2 } from 'lucide-react'
 import './SettingsModal.scss'
 
-function SettingsModal({ isOpen, onClose, token, onSaveToken, spec, mode, authentication, onReloadConfig }) {
+function SettingsModal({ isOpen, onClose, token, onSaveToken, spec, mode, authentication, onReloadConfig, onClearCache }) {
   const [inputToken, setInputToken] = useState(token || '')
-  const tokenLabel = authentication?.id
+  const [cacheError, setCacheError] = useState('')
+  const tokenLabel = authentication?.id === 'CustomTokenAuth' && authentication.type === 'apiKey'
+    ? 'Token/ApiKey'
+    : authentication?.id
     ? `${authentication.type}${authentication.scheme ? ` / ${authentication.scheme}` : ''} (${authentication.id})`
     : authentication ? 'Bearer Token' : 'Auth Token'
   const dialog = useRef(null)
@@ -33,9 +36,15 @@ function SettingsModal({ isOpen, onClose, token, onSaveToken, spec, mode, authen
               ? `接口请求将原样发送到${authentication.in === 'header' ? '请求头' : '查询参数'} ${authentication.name}，不自动添加 Bearer 前缀。`
               : authentication ? '接口请求使用 Bearer 认证；已填写 Bearer 前缀时不会重复添加。' : '当前接口未声明支持的 Token 认证方式。'}</p>
           </div>
+          {cacheError && <p className="setting-cache-error" role="alert">{cacheError}</p>}
         </div>
         <div className="modal-footer settings-footer">
           <button type="button" className="modal-btn modal-btn-cancel" onClick={onReloadConfig}><RefreshCw size={14} />重载配置</button>
+          <button type="button" className="modal-btn modal-btn-cancel settings-cache-clear"
+            title="清除本应用所有服务的 Token、请求参数及界面状态，并重新加载页面"
+            onClick={() => {
+              try { onClearCache() } catch { setCacheError('缓存清理失败，请检查浏览器存储权限后重试。') }
+            }}><Trash2 size={14} />清除全部缓存</button>
           <button type="submit" className="modal-btn modal-btn-save" disabled={!spec}><Save size={14} />保存</button>
         </div>
       </form>

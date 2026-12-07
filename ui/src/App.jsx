@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { PanelLeft, PanelRightClose, PanelRightOpen, RefreshCw, Network, Radio, LoaderCircle, Lock, Sun, Moon, Settings, Download, Server, FileJson } from 'lucide-react'
+import { PanelLeft, ChevronLeft, ChevronRight, PanelRightClose, PanelRightOpen, RefreshCw, Network, Radio, LoaderCircle, Lock, Sun, Moon, Settings, Download } from 'lucide-react'
 import { AGGREGATOR_PATH, DEFAULT_UI_CONFIG, MIN_SIDEBAR_WIDTH, normalizeConfig } from '../../shared/config.js'
-import { documentUrl, parseEndpoints, readStorage, writeStorage } from './utils/aggregator'
+import { clearAppCache, documentUrl, parseEndpoints, readStorage, writeStorage } from './utils/aggregator'
 import { normalizeDocument } from './utils/document'
 import { getTokenAuthentication } from './utils/auth'
 import Sidebar from './components/Sidebar'
@@ -20,13 +20,14 @@ function App() {
   const [selectedId, setSelectedId] = useState(() => initialParams.get('service') || readStorage('aggregator.service', ''))
   const [selectedEndpoints, setSelectedEndpoints] = useState(() => readStorage('aggregator.endpoints', {}))
   const [tokens, setTokens] = useState(() => readStorage('aggregator.tokens', {}))
-  const [theme, setTheme] = useState(() => readStorage('aggregator.theme', 'dark'))
+  const [theme, setTheme] = useState(() => readStorage('aggregator.theme', 'light'))
   const [tryPanelCollapsed, setTryPanelCollapsed] = useState(() => readStorage('aggregator.tryPanelCollapsed', false) === true)
   const [sidebarWidth, setSidebarWidth] = useState(() => {
     const value = Number(readStorage('aggregator.sidebarWidth', 340))
     return Number.isFinite(value) ? Math.max(MIN_SIDEBAR_WIDTH, value) : 340
   })
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readStorage('aggregator.sidebarCollapsed', false) === true)
   const [isDragging, setIsDragging] = useState(false)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [isExportOpen, setIsExportOpen] = useState(false)
@@ -112,6 +113,7 @@ function App() {
     writeStorage('aggregator.theme', theme)
   }, [theme])
   useEffect(() => { writeStorage('aggregator.tryPanelCollapsed', tryPanelCollapsed) }, [tryPanelCollapsed])
+  useEffect(() => { writeStorage('aggregator.sidebarCollapsed', sidebarCollapsed) }, [sidebarCollapsed])
   useEffect(() => {
     if (!spec) return
     writeStorage('aggregator.service', spec.id)
@@ -140,7 +142,7 @@ function App() {
     else setDocumentRevision(value => value + 1)
   }
   return (
-    <div className={`app aggregator-app ${isDragging ? 'is-resizing' : ''} ${sidebarOpen ? 'sidebar-open' : ''}`}>
+    <div className={`app aggregator-app ${isDragging ? 'is-resizing' : ''} ${sidebarOpen ? 'sidebar-open' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
       {sidebarOpen && <button className="sidebar-backdrop" aria-label="关闭导航" onClick={() => setSidebarOpen(false)} />}
       <Sidebar endpoints={endpoints} selectedEndpoint={selectedEndpoint} tags={apiData?.tags || []} styles={config?.styles} theme={theme}
         onSelectEndpoint={value => {
@@ -150,6 +152,13 @@ function App() {
         apiInfo={apiData?.info} width={effectiveSidebarWidth} isShowLogo={config?.isShowLogo ?? false} logoText={config?.logoText ?? DEFAULT_UI_CONFIG.logoText} specs={config?.spes || []} selectedSpec={spec}
         onSelectSpec={id => { setSelectedId(id); setIsExportOpen(false) }}
         loading={loading} configLoading={configState.loading} hasApiData={!!apiData} error={error} onRetry={retry} />
+      <div className="sidebar-toggle-rail">
+        <button type="button" className="sidebar-toggle" aria-label={sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}
+          title={sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'} aria-controls="service-sidebar" aria-expanded={!sidebarCollapsed}
+          onClick={() => { setIsDragging(false); setSidebarCollapsed(previous => !previous) }}>
+          {sidebarCollapsed ? <ChevronRight size={14} aria-hidden="true" /> : <ChevronLeft size={14} aria-hidden="true" />}
+        </button>
+      </div>
       <div className="resize-handle" onMouseDown={event => {
         drag.current = { x: event.clientX, width: effectiveSidebarWidth }
         setIsDragging(true)
@@ -162,11 +171,11 @@ function App() {
               <span className="workspace-service-name" title={spec?.name}>{spec?.name || config?.logoText || DEFAULT_UI_CONFIG.logoText}</span>
               <div className="workspace-service-addresses">
                 {spec?.apiBaseUrl && <span className="workspace-service-address" title={`接口请求地址：${spec.apiBaseUrl}`} aria-label="接口请求地址">
-                  <Server size={12} aria-hidden="true" /><span className="request-server">{spec.apiBaseUrl}</span>
+                  <span className="request-server">{spec.apiBaseUrl}</span>
                   <CopyButton key={spec.apiBaseUrl} text={spec.apiBaseUrl} label="复制接口请求地址" />
                 </span>}
                 <span className="workspace-service-address" title={source ? `Swagger JSON 地址：${source}` : '服务文档聚合'} aria-label="Swagger JSON 地址">
-                  <FileJson size={12} aria-hidden="true" /><span className="workspace-service-url">{source || '服务文档聚合'}</span>
+                  <span className="workspace-service-url">{source || '服务文档聚合'}</span>
                   {source && <CopyButton key={source} text={source} label="复制 Swagger JSON 地址" />}
                 </span>
               </div>
@@ -194,6 +203,7 @@ function App() {
       </div>
       {isSettingsOpen && <SettingsModal key={scope} isOpen onClose={() => setIsSettingsOpen(false)} token={authToken} authentication={authentication}
         onSaveToken={value => setTokens(previous => ({ ...previous, [scope]: value }))} spec={spec} mode={mode}
+        onClearCache={() => { clearAppCache(); window.location.replace(window.location.pathname) }}
         onReloadConfig={() => { setConfigRevision(value => value + 1); setIsSettingsOpen(false) }} />}
       {isExportOpen && apiData && <ExportModal isOpen onClose={() => setIsExportOpen(false)} apiData={apiData} />}
     </div>

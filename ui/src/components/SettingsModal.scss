@@ -162,5 +162,7 @@
   dt { color: var(--text-tertiary); }
   dd { overflow-wrap: anywhere; }
 }
-.settings-footer { justify-content: space-between; }
+.settings-footer { justify-content: space-between; flex-wrap: wrap; }
 .settings-footer .modal-btn { display: inline-flex; align-items: center; gap: 7px; }
+.settings-footer .settings-cache-clear { color: var(--accent-error); }
+.setting-cache-error { color: var(--accent-error); font-size: 12px; margin-top: 12px; }

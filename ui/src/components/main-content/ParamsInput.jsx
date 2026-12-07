@@ -85,13 +85,14 @@ function getInputType(schema) {
  * 参数输入表单组件
  * 用于输入 API 请求的各种参数（query、path、header 等）
  */
-function ParamsInput({ groupedParams, paramValues, onParamChange, styles, theme }) {
+function ParamsInput({ groupedParams, paramValues, onParamChange, styles, theme, headerAction }) {
   if (Object.keys(groupedParams).length === 0) return null
 
   return (
     <div className="params-input-section">
       <div className="section-header">
         <span className="section-title" style={configuredTextStyle(styles, 'parameters', theme)}>parameters</span>
+        {headerAction}
       </div>
       <div className="params-input-list">
         {Object.entries(groupedParams).map(([paramType, params]) => (

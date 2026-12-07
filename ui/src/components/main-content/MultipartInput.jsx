@@ -50,7 +50,7 @@ function getInputType(schema) {
  * Multipart 表单输入组件
  * 用于处理 multipart/form-data 类型的请求体
  */
-function MultipartInput({ schema, paramValues, onParamChange, contentType = 'multipart/form-data' }) {
+function MultipartInput({ schema, paramValues, onParamChange, contentType = 'multipart/form-data', headerAction }) {
   if (!schema || !schema.properties) return null
 
   const properties = Object.entries(schema.properties).map(([key, prop]) => ({
@@ -65,6 +65,7 @@ function MultipartInput({ schema, paramValues, onParamChange, contentType = 'mul
     <div className="params-input-section">
       <div className="section-header">
         <span className="section-title">request body ({contentType})</span>
+        {headerAction}
       </div>
       <div className="params-input-list">
         <div className="param-input-type-header">form data</div>

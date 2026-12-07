@@ -1,8 +1,9 @@
 import React, { useEffect, useRef } from 'react'
-import { Download } from 'lucide-react'
+import { Check, Copy, Download } from 'lucide-react'
 import hljs from 'highlight.js/lib/core'
 import json from 'highlight.js/lib/languages/json'
 import './ResponseDisplay.scss'
+import '../CopyButton.scss'
 
 hljs.registerLanguage('json', json)
 
@@ -52,12 +53,15 @@ function ResponseDisplay({ responseData, onCopy, copySuccess }) {
         <div className="response-actions">
         {responseData?.truncated && <button type="button" className="response-download" aria-label="下载完整响应" title="下载完整响应" onClick={downloadResponse}><Download size={13} /></button>}
         <button
-          className="copy-btn"
+          type="button"
+          className="copy-button copy-btn"
+          aria-label="复制响应"
+          title={copySuccess ? '已复制' : '复制响应'}
           onClick={onCopy}
           disabled={!responseData}
           style={{ visibility: responseData ? 'visible' : 'hidden' }}
         >
-          {copySuccess ? 'copied!' : 'copy'}
+          {copySuccess ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
         </button>
         </div>
       </div>

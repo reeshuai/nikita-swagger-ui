@@ -59,7 +59,7 @@ function Sidebar({ endpoints, selectedEndpoint, onSelectEndpoint, apiInfo, width
   })
   const setAllGroupsCollapsed = collapsed => setCollapsedGroups(collapsed ? new Set(groupNames) : new Set())
   return (
-    <aside className="sidebar" style={{ width }} aria-label="服务与接口导航">
+    <aside id="service-sidebar" className="sidebar" style={{ width }} aria-label="服务与接口导航">
       <div className="sidebar-header">
         {isShowLogo && <div className="logo-row">
           <div className="logo-left"><Terminal className="logo-icon" /><span className="logo-text" title={logoText}>{logoText}</span></div>

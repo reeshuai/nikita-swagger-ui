@@ -17,7 +17,7 @@ export const generateHtml = (selectedEndpoints, apiData) => {
   const jsScript = generateJsScript(exportData)
 
   return `<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">

@@ -19,6 +19,15 @@ export function writeStorage(key, value) {
   }
 }
 
+export function clearAppCache() {
+  for (const storage of [localStorage, sessionStorage]) {
+    const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index))
+    for (const key of keys) {
+      if (key?.startsWith('aggregator.')) storage.removeItem(key)
+    }
+  }
+}
+
 export function documentUrl(spec, mode) {
   const source = spec.swaggerJsonUrl
   return mode === 'direct' ? source : `${AGGREGATOR_PATH}/specs/${encodeURIComponent(spec.id)}/document?source=${encodeURIComponent(source)}`

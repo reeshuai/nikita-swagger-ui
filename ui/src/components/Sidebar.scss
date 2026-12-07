@@ -507,6 +507,9 @@
 }
 .service-select-chevron { position: absolute; right: 10px; pointer-events: none; color: var(--text-tertiary); }
 .service-information { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; }
+@media (min-width: 761px) {
+  .service-information { padding-right: 12px; }
+}
 .service-information .subtitle { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .service-information .api-version, .service-status { flex-shrink: 0; white-space: nowrap; }
 .service-information .api-version { min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }

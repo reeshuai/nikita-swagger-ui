@@ -16,6 +16,125 @@ test.beforeEach(async ({ request }) => {
   expect(result.ok()).toBeTruthy()
 })
 
+test('service settings clear application caches across services and reload defaults', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
+  const visaScope = `${baseline.spes[0].id}:${baseline.spes[0].swaggerJsonUrl}`
+  const productScope = `${baseline.spes[1].id}:${baseline.spes[1].swaggerJsonUrl}`
+  await page.evaluate(({ visaScope, productScope }) => {
+    localStorage.setItem('aggregator.tokens', JSON.stringify({ [visaScope]: 'visa-token', [productScope]: 'product-token' }))
+    localStorage.setItem(`aggregator.params:${visaScope}:GET:/items/{id}`, JSON.stringify({ paramValues: { path_id: 'cached-id' } }))
+    localStorage.setItem(`aggregator.params:${productScope}:GET:/old-path`, JSON.stringify({ paramValues: { path_id: 'old-id' } }))
+    localStorage.setItem('aggregator.theme', JSON.stringify('dark'))
+    localStorage.setItem('aggregator.tryPanelCollapsed', 'true')
+    localStorage.setItem('aggregator.codeCollapsed', 'true')
+    localStorage.setItem('aggregator.sidebarWidth', '700')
+    localStorage.setItem('unrelated-setting', 'keep')
+    sessionStorage.setItem('aggregator.session', 'clear')
+    sessionStorage.setItem('unrelated-session', 'keep')
+  }, { visaScope, productScope })
+  await page.goto('/?service=product-api&endpoint=GET+%2Fitems%2F%7Bid%7D#cached-location')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await page.getByRole('button', { name: '服务设置', exact: true }).click()
+  const configRequests = []
+  page.on('request', request => {
+    if (request.method() !== 'GET' && request.url().includes('/api/aggregator/config')) configRequests.push(request.method())
+  })
+  await page.getByRole('button', { name: '清除全部缓存', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await expect(page.locator('.try-panel')).toBeVisible()
+  await expect(page.locator('.code-box')).toBeVisible()
+  await expect(page.getByLabel('path id', { exact: true })).toHaveValue('')
+  expect(new URL(page.url()).searchParams.get('service')).toBe('visa-api')
+  expect(new URL(page.url()).hash).toBe('')
+  expect(await page.evaluate(({ productScope }) => ({
+    tokens: JSON.parse(localStorage.getItem('aggregator.tokens')),
+    oldParams: localStorage.getItem(`aggregator.params:${productScope}:GET:/old-path`),
+    appSession: sessionStorage.getItem('aggregator.session'),
+    unrelated: localStorage.getItem('unrelated-setting'),
+    unrelatedSession: sessionStorage.getItem('unrelated-session'),
+  }), { productScope })).toEqual({ tokens: {}, oldParams: null, appSession: null, unrelated: 'keep', unrelatedSession: 'keep' })
+  expect(configRequests).toEqual([])
+  await page.getByRole('button', { name: '服务设置', exact: true }).click()
+  await expect(page.getByLabel('Bearer Token', { exact: true })).toHaveValue('')
+})
+
+test('remembers code collapse across languages, endpoints, services and page reloads', async ({ page }) => {
+  await page.goto('/')
+  const code = page.locator('.code-box')
+  const collapse = page.locator('.lang-tabs').getByRole('button', { name: '收起代码示例', exact: true })
+  const expand = page.locator('.lang-tabs').getByRole('button', { name: '展开代码示例', exact: true })
+  await expect(code).toBeVisible()
+  await collapse.click()
+  await expect(expand).toHaveAttribute('aria-expanded', 'false')
+  await expect(code).toBeHidden()
+  await expect(page.getByLabel('path id', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'send request', exact: true })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('aggregator.codeCollapsed'))).toBe('true')
+  await page.getByRole('button', { name: 'python', exact: true }).click()
+  await expect(code).toBeHidden()
+  await expand.click()
+  await expect(code).toBeVisible()
+  await expect(code).toContainText('import requests')
+  await collapse.click()
+  await page.getByRole('button', { name: /POST.*\/upload/ }).click()
+  await expect(code).toBeHidden()
+  await expect(expand).toBeVisible()
+  await selectService(page, 'product-api')
+  await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
+  await expect(code).toBeHidden()
+  await page.reload()
+  await expect(expand).toBeVisible()
+  await expect(code).toBeHidden()
+  await page.getByRole('button', { name: '收起测试面板', exact: true }).click()
+  await page.getByRole('button', { name: '展开测试面板', exact: true }).click()
+  await expect(code).toBeHidden()
+  await expand.click()
+  await expect(collapse).toHaveAttribute('aria-expanded', 'true')
+  await page.reload()
+  await expect(code).toBeVisible()
+  await expect(collapse).toBeVisible()
+})
+
+test('sidebar collapse preserves its width and state across reloads and mobile navigation', async ({ page }) => {
+  await page.goto('/')
+  const sidebar = page.locator('#service-sidebar')
+  const collapse = page.getByRole('button', { name: '收起侧边栏', exact: true })
+  const expand = page.getByRole('button', { name: '展开侧边栏', exact: true })
+  await expect(sidebar).toBeVisible()
+  const width = (await sidebar.boundingBox()).width
+  const workspaceWidth = (await page.locator('.workspace').boundingBox()).width
+  await page.getByLabel('path id', { exact: true }).fill('keep-parameter')
+  await page.getByLabel('搜索接口', { exact: true }).fill('items')
+  await collapse.click()
+  await expect(sidebar).toBeHidden()
+  await expect(page.locator('.resize-handle')).toBeHidden()
+  await expect(expand).toHaveAttribute('aria-expanded', 'false')
+  expect((await page.locator('.workspace').boundingBox()).width).toBeGreaterThan(workspaceWidth)
+  await expect(page.getByLabel('path id', { exact: true })).toHaveValue('keep-parameter')
+  await expand.click()
+  await expect(sidebar).toBeVisible()
+  expect((await sidebar.boundingBox()).width).toBe(width)
+  await expect(page.getByLabel('搜索接口', { exact: true })).toHaveValue('items')
+  await collapse.click()
+  await page.reload()
+  await expect(sidebar).toBeHidden()
+  await expect(expand).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: '服务与接口', exact: true }).click()
+  await expect(sidebar).toBeVisible()
+  await page.getByRole('button', { name: /POST.*\/upload/ }).click()
+  await expect(sidebar).toBeHidden()
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await expect(expand).toBeVisible()
+  await expand.click()
+  await expect(collapse).toHaveAttribute('aria-expanded', 'true')
+  await page.reload()
+  await expect(sidebar).toBeVisible()
+  await expect(collapse).toBeVisible()
+})
+
 for (const mode of ['proxy', 'direct']) {
   test(`API key tokens remain raw in ${mode} mode and use a multiline editor`, async ({ page, request }) => {
     const snapshot = await (await request.get('/api/aggregator/admin/config')).json()
@@ -35,7 +154,7 @@ for (const mode of ['proxy', 'direct']) {
     await expect(page.locator('.code-box')).toContainText('authorization: <your_token>')
     await expect(page.locator('.code-box')).not.toContainText('Bearer')
     await page.getByRole('button', { name: '服务设置', exact: true }).click()
-    const editor = page.getByLabel('apiKey (CustomTokenAuth)', { exact: true })
+    const editor = page.getByLabel('Token/ApiKey', { exact: true })
     await expect(editor).toHaveJSProperty('tagName', 'TEXTAREA')
     await expect(editor).toHaveAttribute('rows', '4')
     await editor.fill('raw-custom-token')
@@ -47,7 +166,7 @@ for (const mode of ['proxy', 'direct']) {
     await expect(page.locator('.response-display')).not.toContainText('Bearer')
     await page.reload()
     await page.getByRole('button', { name: '服务设置', exact: true }).click()
-    await expect(page.getByLabel('apiKey (CustomTokenAuth)', { exact: true })).toHaveValue('raw-custom-token')
+    await expect(page.getByLabel('Token/ApiKey', { exact: true })).toHaveValue('raw-custom-token')
   })
 }
 
@@ -89,8 +208,9 @@ test('switches Swagger 2/3 sources and isolates parameters, headers and tokens',
   await expect(tryPanel.locator('.code-box')).toBeVisible()
   await expect(page.locator('.nav-group').filter({ hasText: 'Items' })).toContainText('Operations for item resources.')
   await expect(page.locator('.group-label').first()).toHaveCSS('font-size', '14px')
-  await expect(page.locator('.path').first()).toHaveCSS('color', 'rgb(203, 213, 225)')
-  await expect(page.locator('.nav-summary').first()).toHaveCSS('color', 'rgb(245, 158, 11)')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await expect(page.locator('.path').first()).toHaveCSS('color', 'rgb(55, 65, 81)')
+  await expect(page.locator('.nav-summary').first()).toHaveCSS('color', 'rgb(180, 83, 9)')
   await expect(page.locator('.params-title').first()).toHaveCSS('font-size', '14px')
   await expect(page.locator('.param-col-left').first()).toHaveCSS('flex-direction', 'row')
   const paramsSectionBox = await page.locator('.params-section').first().boundingBox()
@@ -263,8 +383,8 @@ test('admin anchors track scrolling and style headings stay visible across theme
   await expect(page.getByLabel('服务 ID 1', { exact: true })).toHaveValue('visa-api')
   const nav = page.getByRole('navigation', { name: '配置导航' })
   await expect(nav.getByRole('link')).toHaveCount(5)
-  for (const theme of ['dark', 'light']) {
-    if (theme === 'light') await page.getByRole('button', { name: '切换主题', exact: true }).click()
+  for (const theme of ['light', 'dark']) {
+    if (theme === 'dark') await page.getByRole('button', { name: '切换主题', exact: true }).click()
     for (const width of [1440, 1024, 390, 320]) {
       await page.setViewportSize({ width, height: 640 })
       await page.evaluate(() => window.scrollTo(0, 0))
@@ -822,11 +942,11 @@ for (const mode of ['proxy', 'direct']) {
     expect(rendering.nodes).toBe(0)
     expect(rendering.highlighted).toBe(false)
     await page.getByRole('button', { name: '切换主题', exact: true }).click()
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await page.getByRole('button', { name: '收起测试面板', exact: true }).click()
     await expect(response).toBeHidden()
     await page.getByRole('button', { name: '展开测试面板', exact: true }).click()
-    await response.getByRole('button', { name: 'copy', exact: true }).click()
+    await response.getByRole('button', { name: '复制响应', exact: true }).click()
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(payload)
     const downloadEvent = page.waitForEvent('download')
     await response.getByRole('button', { name: '下载完整响应' }).click()
@@ -857,7 +977,8 @@ for (const mode of ['proxy', 'direct']) {
   })
 }
 
-test('restores current request defaults, JSON body and cache without changing other endpoints or tokens', async ({ page }) => {
+test('restores current request defaults, JSON body and cache without changing other endpoints or tokens', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   const service = baseline.spes[0]
   const scope = `${service.id}:${service.swaggerJsonUrl}`
   await page.addInitScript(({ scope }) => {
@@ -891,11 +1012,32 @@ test('restores current request defaults, JSON body and cache without changing ot
   await expect(query).toHaveValue('default-query')
   await expect(limit).toHaveValue('0')
   await expect(body).toHaveValue(defaultBody)
+  const copyCodeButton = page.getByRole('button', { name: '复制代码', exact: true })
+  await expect(copyCodeButton).toHaveText('')
+  await expect(copyCodeButton).toHaveCSS('width', '20px')
+  await copyCodeButton.click()
+  await expect(copyCodeButton).toHaveAttribute('title', '已复制')
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('curl -X POST')
+  const resetButton = page.locator('.body-input-section > .section-header').getByRole('button', { name: '还原默认', exact: true })
+  await expect(resetButton).toBeVisible()
+  await expect(resetButton).toHaveText('')
+  await expect(resetButton).toHaveCSS('width', '20px')
+  const copyBodyButton = page.locator('.body-input-section > .section-header').getByRole('button', { name: '复制请求体', exact: true })
+  await expect(copyBodyButton).toHaveText('')
+  await expect(copyBodyButton).toHaveCSS('width', '20px')
+  await copyBodyButton.click()
+  await expect.poll(async () => (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n')).toBe(defaultBody)
   await id.fill('')
   await query.fill('changed')
   await limit.fill('12')
   await tenant.fill('changed-tenant')
   await body.fill('{invalid')
+  await copyBodyButton.click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('{invalid')
+  await page.getByRole('button', { name: '复制请求参数', exact: true }).click()
+  await expect.poll(async () => JSON.parse(await page.evaluate(() => navigator.clipboard.readText()))).toEqual({
+    path: { id: '' }, query: { q: 'changed', 'filter.limit': '12' }, header: { 'X-Tenant': 'changed-tenant' },
+  })
   await page.getByRole('button', { name: 'send request', exact: true }).click()
   await expect(page.locator('.validation-error')).toBeVisible()
   await page.getByRole('button', { name: '还原默认', exact: true }).click()
@@ -917,13 +1059,16 @@ test('restores current request defaults, JSON body and cache without changing ot
   await expect.poll(() => page.evaluate(scope => JSON.parse(localStorage.getItem('aggregator.tokens'))[scope], scope)).toBe('saved-token')
 })
 
-test('restoring request defaults clears uploaded files and form values', async ({ page }) => {
+test('restoring request defaults clears uploaded files and form values', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.goto(`/?service=visa-api&endpoint=${encodeURIComponent('POST /upload')}`)
   await page.getByRole('button', { name: 'send request', exact: true }).click()
   await expect(page.locator('.validation-error')).toBeVisible()
   const file = page.getByLabel('body file', { exact: true })
   await file.setInputFiles({ name: 'test.txt', mimeType: 'text/plain', buffer: Buffer.from('upload payload') })
   await page.getByLabel('body note', { exact: true }).fill('changed note')
+  await page.getByRole('button', { name: '复制请求体', exact: true }).click()
+  await expect.poll(async () => JSON.parse(await page.evaluate(() => navigator.clipboard.readText()))).toEqual({ file: 'test.txt', note: 'changed note' })
   await page.getByRole('button', { name: '还原默认', exact: true }).click()
   await expect.poll(() => file.evaluate(input => input.files.length)).toBe(0)
   await expect(page.getByLabel('body note', { exact: true })).toHaveValue('')
@@ -1000,8 +1145,8 @@ for (const clipboardMode of ['native', 'unavailable']) {
       ['复制接口请求地址', service.apiBaseUrl],
       ['复制 Swagger JSON 地址', service.swaggerJsonUrl],
     ]
-    for (const theme of ['dark', 'light']) {
-      if (theme === 'light') await page.getByRole('button', { name: '切换主题', exact: true }).click()
+    for (const theme of ['light', 'dark']) {
+      if (theme === 'dark') await page.getByRole('button', { name: '切换主题', exact: true }).click()
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
       for (const width of [1440, 320]) {
         await page.setViewportSize({ width, height: 844 })
@@ -1047,7 +1192,7 @@ test('workspace groups service actions and keeps sidebar metadata on one line at
   await expect(service.locator('.connection-engine')).toHaveCount(0)
   await expect(page.locator('.sidebar-footer, .content-toolbar, .try-panel-toggle')).toHaveCount(0)
   await service.getByRole('button', { name: '切换主题', exact: true }).click()
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await service.getByRole('button', { name: '服务设置', exact: true }).click()
   await expect(page.getByRole('dialog', { name: '服务设置', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '关闭设置' }).click()

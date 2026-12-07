@@ -5,6 +5,8 @@ import { RotateCcw } from 'lucide-react'
 import CodeExample from './CodeExample'
 import { useCodeExamples } from '../../hooks/useCodeExamples'
 import { copyText } from '../../utils/clipboard'
+import { formatRequestParams } from '../../utils/request'
+import CopyButton from '../CopyButton'
 import ParamsInput from './ParamsInput'
 import MultipartInput from './MultipartInput'
 import ResponseDisplay from './ResponseDisplay'
@@ -119,6 +121,25 @@ function TryItPanel({
     }
   }
 
+  const resetButton = (
+    <button type="button" className="copy-button reset-params-btn" disabled={loading} aria-label="还原默认"
+      title="还原当前接口的默认参数和请求体，并清空已选文件" onClick={() => { onResetParams(); setIsEditingBody(false) }}>
+      <RotateCcw size={12} aria-hidden="true" />
+    </button>
+  )
+  const parameterActions = (
+    <span className="request-input-actions">
+      <CopyButton text={formatRequestParams(paramValues)} label="复制请求参数" />
+      {!requestBodySchema && !isMultipartRequest && resetButton}
+    </span>
+  )
+  const bodyActions = (
+    <span className="request-input-actions">
+      <CopyButton text={isMultipartRequest ? formatRequestParams(paramValues, 'body') : requestBody} label="复制请求体" />
+      {resetButton}
+    </span>
+  )
+
   return (
     <div id="try-panel" className={`try-panel${isCollapsed ? ' collapsed' : ''}`} hidden={isCollapsed}>
       <div className="try-panel-content">
@@ -139,6 +160,7 @@ function TryItPanel({
         onParamChange={onParamChange}
         styles={styles}
         theme={theme}
+        headerAction={parameterActions}
       />
 
       {/* Multipart Form Data Input */}
@@ -149,6 +171,7 @@ function TryItPanel({
           contentType={op?.requestBody?.content?.['multipart/form-data'] ? 'multipart/form-data' : 'application/x-www-form-urlencoded'}
           paramValues={paramValues}
           onParamChange={onParamChange}
+          headerAction={bodyActions}
         />
       )}
 
@@ -157,6 +180,7 @@ function TryItPanel({
         <div className="body-input-section">
           <div className="section-header">
             <span className="section-title">request body</span>
+            {bodyActions}
           </div>
           {isRequestBodyEmpty && !isEditingBody ? (
             <div
@@ -205,18 +229,10 @@ function TryItPanel({
       )}
 
       {/* Send Button */}
-      <div className="request-actions">
-        <button className="send-btn" onClick={onSendRequest} disabled={loading}>
-          <SendIcon className="send-icon" />
-          {loading ? 'sending...' : 'send request'}
-        </button>
-        {(Object.keys(groupedParams).length > 0 || requestBodySchema || multipartSchema) && (
-          <button type="button" className="reset-params-btn" disabled={loading}
-            title="还原当前接口的默认参数和请求体，并清空已选文件" onClick={() => { onResetParams(); setIsEditingBody(false) }}>
-            <RotateCcw size={14} aria-hidden="true" />还原默认
-          </button>
-        )}
-      </div>
+      <button className="send-btn" onClick={onSendRequest} disabled={loading}>
+        <SendIcon className="send-icon" />
+        {loading ? 'sending...' : 'send request'}
+      </button>
 
       {/* Response Display */}
       <ResponseDisplay

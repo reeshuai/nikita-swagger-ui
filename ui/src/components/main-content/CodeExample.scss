@@ -15,9 +15,15 @@
   border-radius: var(--radius-sm);
 }
 
+.code-collapse-button {
+  align-self: center;
+  margin-right: 4px;
+}
+
 .lang-tab {
   flex: 1;
-  padding: 8px 12px;
+  min-width: 0;
+  padding: 8px;
   background: transparent;
   border: none;
   border-radius: var(--radius-sm);
@@ -70,23 +76,6 @@
   font-size: 11px;
   font-weight: 500;
   color: var(--text-muted);
-}
-
-.copy-btn {
-  padding: 4px 8px;
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-sm);
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 11px;
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: all 0.15s;
-
-  &:hover {
-    background-color: var(--input-bg);
-    color: var(--text-secondary);
-  }
 }
 
 .code-box,

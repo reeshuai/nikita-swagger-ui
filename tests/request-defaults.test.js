@@ -1,6 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { defaultParamValues } from '../ui/src/utils/request.js'
+import { defaultParamValues, formatRequestParams } from '../ui/src/utils/request.js'
+
+test('copying parameters groups locations, keeps exact values and copies form file names', () => {
+  const values = {
+    path_id: 'item-1', query_page: 0, query_active: false, 'query_filter.name': 'hello',
+    'header_X-Tenant': 'tenant', body_note: 'note', body_files: [new File(['one'], 'first.txt'), new File(['two'], 'second.txt')],
+  }
+  assert.deepEqual(JSON.parse(formatRequestParams(values)), {
+    path: { id: 'item-1' }, query: { page: 0, active: false, 'filter.name': 'hello' }, header: { 'X-Tenant': 'tenant' },
+  })
+  assert.deepEqual(JSON.parse(formatRequestParams(values, 'body')), { note: 'note', files: ['first.txt', 'second.txt'] })
+})
 
 test('request defaults preserve zero and false, prefer defaults, and leave unspecified values empty', () => {
   assert.deepEqual(defaultParamValues({

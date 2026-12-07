@@ -115,7 +115,7 @@ function AdminPage() {
   const [view, setView] = useState('list')
   const [json, setJson] = useState('')
   const [message, setMessage] = useState(null)
-  const [theme, setTheme] = useState(() => readStorage('aggregator.theme', 'dark'))
+  const [theme, setTheme] = useState(() => readStorage('aggregator.theme', 'light'))
   useEffect(() => {
     document.title = savedConfig?.logoText ?? DEFAULT_UI_CONFIG.logoText
     if (!locked) return

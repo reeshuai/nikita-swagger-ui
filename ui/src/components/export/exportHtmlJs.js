@@ -525,7 +525,7 @@ function initResizeHandle() {
 // 初始化
 (function() {
   var savedTheme = localStorage.getItem('theme');
-  if (savedTheme === 'light') document.documentElement.setAttribute('data-theme', 'light');
+  document.documentElement.setAttribute('data-theme', savedTheme === 'dark' ? 'dark' : 'light');
   
   var savedWidth = localStorage.getItem('sidebarWidth');
   if (savedWidth) {
