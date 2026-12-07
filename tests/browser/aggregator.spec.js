@@ -16,6 +16,37 @@ test.beforeEach(async ({ request }) => {
   expect(result.ok()).toBeTruthy()
 })
 
+test('sidebar and endpoint method badges share theme-aware colors and shape', async ({ page }) => {
+  const methods = ['get', 'post', 'put', 'patch', 'delete', 'options', 'head', 'trace']
+  await page.route(/\/document\?/, async route => {
+    const response = await route.fetch()
+    const document = await response.json()
+    document.paths = Object.fromEntries(methods.map(method => [`/badge-${method}`, {
+      [method]: { tags: ['Badges'], responses: { 200: { description: 'OK' } } },
+    }]))
+    await route.fulfill({ response, json: document })
+  })
+  await page.goto('/')
+  const appearance = locator => locator.evaluate(element => {
+    const style = getComputedStyle(element)
+    return Object.fromEntries(['backgroundColor', 'color', 'borderRadius', 'height', 'fontWeight'].map(key => [key, style[key]]))
+  })
+  const backgrounds = []
+  for (const theme of ['light', 'dark']) {
+    if (theme === 'dark') await page.getByRole('button', { name: '切换主题', exact: true }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+    for (const method of methods) {
+      const item = page.locator('.nav-item-select').filter({ has: page.locator(`.method.${method}`) })
+      await item.click()
+      const sidebar = await appearance(item.locator('.method'))
+      expect(sidebar).toEqual(await appearance(page.locator('.method-badge')))
+      await expect(item.locator('.method')).toHaveCSS('font-size', '11px')
+      if (method === 'get') backgrounds.push(sidebar.backgroundColor)
+    }
+  }
+  expect(backgrounds[0]).not.toBe(backgrounds[1])
+})
+
 test('service settings clear application caches across services and reload defaults', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()

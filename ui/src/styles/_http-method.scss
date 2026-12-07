@@ -1,0 +1,21 @@
+@mixin badge {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  background-color: var(--accent-green);
+  color: #0c0c0c;
+  font-weight: 600;
+  line-height: 1;
+
+  [data-theme='light'] & { color: #fff; }
+
+  &.get { background-color: var(--accent-green); }
+  &.post, &.options, &.head { background-color: var(--accent-info); }
+  &.put, &.patch { background-color: var(--accent-warning); }
+  &.delete { background-color: var(--accent-error); }
+  &.trace { background-color: var(--accent-info); }
+}

@@ -1,5 +1,6 @@
 @use '../styles/variables' as *;
 @use '../styles/themes' as *;
+@use '../styles/http-method';
 
 .main-content {
   flex: 1;
@@ -53,29 +54,11 @@
 }
 
 .method-badge {
-  display: flex;
+  @include http-method.badge;
   flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
   align-self: start;
   transform: translateY(2px);
-  padding: 0 8px;
-  height: 24px;
-  background-color: var(--accent-green);
-  border-radius: var(--radius-sm);
   font-size: 11px;
-  font-weight: 600;
-  color: #0C0C0C;
-
-  [data-theme="light"] & {
-    color: #FFFFFF;
-  }
-
-  &.get { background-color: var(--accent-green); }
-  &.post { background-color: var(--accent-info); }
-  &.put { background-color: var(--accent-warning); }
-  &.patch { background-color: var(--accent-warning); }
-  &.delete { background-color: var(--accent-error); }
 }
 
 .endpoint-path {

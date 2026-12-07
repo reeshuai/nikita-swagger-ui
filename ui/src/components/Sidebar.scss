@@ -1,5 +1,6 @@
 @use '../styles/variables' as *;
 @use '../styles/themes' as *;
+@use '../styles/http-method';
 
 .sidebar {
   background-color: var(--page-bg);
@@ -419,14 +420,10 @@
 }
 
 .nav-item .method {
-  font-size: 13px;
-  font-weight: 600;
-  flex-shrink: 0;
-
-  &.get { color: var(--accent-green); }
-  &.post { color: var(--accent-info); }
-  &.put { color: var(--accent-warning); }
-  &.delete { color: var(--accent-error); }
+  @include http-method.badge;
+  font-size: 11px;
+  min-width: max-content;
+  width: 7ch;
 }
 
 .nav-item .path {
@@ -523,10 +520,4 @@
   }
   &.active .path { font-weight: 600; }
 }
-.aggregator-app .nav-item .method {
-  width: 7ch; min-width: max-content; line-height: 20px; text-align: center; border-radius: 3px;
-  background: color-mix(in srgb, currentColor 8%, transparent);
-}
-.aggregator-app .nav-item .method.patch { color: var(--accent-warning); }
-.aggregator-app .nav-item .method.options, .aggregator-app .nav-item .method.head { color: var(--accent-info); }
 .aggregator-app .nav-summary { max-width: 34%; flex-shrink: 0; padding-left: 4px; }
