@@ -42,8 +42,7 @@
 }
 .workspace-service { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 16px; flex: 1; min-width: 0; }
 .workspace-service-information { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-.workspace-service-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workspace-service-addresses { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.workspace-service-addresses { display: flex; flex-direction: column; align-items: stretch; gap: 5px; min-width: 0; }
 .workspace-service-address { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; color: var(--text-tertiary); }
 .workspace-service-address .copy-button {
   flex-basis: 16px; width: 16px; height: 16px;
@@ -87,8 +86,7 @@
 @keyframes aggregator-spin { to { transform: rotate(360deg); } }
 .aggregator-app .main-content { min-width: 0; min-height: 0; }
 .aggregator-app .content-header { padding: 16px 24px; gap: 12px; flex-shrink: 0; }
-.aggregator-app .endpoint-header { flex-wrap: wrap; gap: 10px; }
-.aggregator-app .endpoint-path { font-size: 20px; overflow-wrap: anywhere; min-width: 0; }
+.aggregator-app .endpoint-path { overflow-wrap: anywhere; min-width: 0; }
 .aggregator-app .endpoint-summary { white-space: normal; overflow-wrap: anywhere; }
 .aggregator-app .endpoint-desc { overflow-wrap: anywhere; }
 .aggregator-app .content-body-split { min-height: 0; }
@@ -117,11 +115,8 @@
   .mobile-navigation { display: inline-flex; }
   .workspace-header { padding: 10px 12px; gap: 8px; min-height: 64px; }
   .mobile-navigation { align-self: flex-start; margin-top: 2px; }
-  .workspace-service-name { font-size: 12px; }
   .connection-mode { font-size: 10px; gap: 4px; }
   .aggregator-app .content-header { padding: 16px; }
-  .aggregator-app .endpoint-path { font-size: 17px; }
-  .aggregator-app .endpoint-summary { font-size: 12px; }
   .aggregator-app .doc-panel, .aggregator-app .try-panel { padding-left: 16px; padding-right: 16px; }
   .aggregator-app .content-empty-state { padding: 64px 20px; }
   .sidebar-open .sidebar { display: flex; position: fixed; z-index: 60; left: 0; top: 0; bottom: 0; width: min(340px, 88vw) !important; }

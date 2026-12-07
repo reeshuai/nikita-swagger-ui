@@ -168,15 +168,14 @@ function App() {
           <button className="icon-button mobile-navigation" title="服务与接口" aria-label="服务与接口" onClick={() => setSidebarOpen(true)}><PanelLeft size={18} /></button>
           <div className="workspace-service">
             <div className="workspace-service-information">
-              <span className="workspace-service-name" title={spec?.name}>{spec?.name || config?.logoText || DEFAULT_UI_CONFIG.logoText}</span>
               <div className="workspace-service-addresses">
                 {spec?.apiBaseUrl && <span className="workspace-service-address" title={`接口请求地址：${spec.apiBaseUrl}`} aria-label="接口请求地址">
-                  <span className="request-server">{spec.apiBaseUrl}</span>
                   <CopyButton key={spec.apiBaseUrl} text={spec.apiBaseUrl} label="复制接口请求地址" />
+                  <span className="request-server">{spec.apiBaseUrl}</span>
                 </span>}
                 <span className="workspace-service-address" title={source ? `Swagger JSON 地址：${source}` : '服务文档聚合'} aria-label="Swagger JSON 地址">
-                  <span className="workspace-service-url">{source || '服务文档聚合'}</span>
                   {source && <CopyButton key={source} text={source} label="复制 Swagger JSON 地址" />}
+                  <span className="workspace-service-url">{source || '服务文档聚合'}</span>
                 </span>
               </div>
             </div>

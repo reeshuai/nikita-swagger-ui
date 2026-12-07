@@ -246,12 +246,16 @@ test('switches Swagger 2/3 sources and isolates parameters, headers and tokens',
   await page.getByRole('button', { name: '展开字段 metadata' }).click()
   await expect(page.getByText('region', { exact: true })).toBeVisible()
   const itemsGroup = page.locator('.nav-group').filter({ has: page.getByText('Items', { exact: true }) })
-  await itemsGroup.locator('.nav-group-heading').click()
+  await itemsGroup.locator('.nav-group-toggle').click()
   await expect(itemsGroup.locator('.nav-item')).toHaveCount(0)
+  await expect(page.locator('.nav-group-actions button')).toHaveCount(1)
+  await expect(page.locator('.nav-group-actions button')).toHaveAttribute('title', '全部收起')
   await page.getByRole('button', { name: '全部收起' }).click()
   await expect(page.locator('.nav-item')).toHaveCount(0)
+  await expect(page.locator('.nav-group-actions button')).toHaveAttribute('title', '全部展开')
   await page.getByRole('button', { name: '全部展开' }).click()
   await expect(page.locator('.nav-item')).toHaveCount(2)
+  await expect(page.locator('.nav-group-actions button')).toHaveAttribute('title', '全部收起')
   await page.getByRole('textbox', { name: 'path id', exact: true }).fill('visa-id')
   await page.getByRole('textbox', { name: 'query q', exact: true }).fill('visa query')
   await page.getByRole('textbox', { name: 'header X-Tenant', exact: true }).fill('visa-tenant')
@@ -431,7 +435,7 @@ test('admin saves change the open workspace immediately and direct mode reaches 
   await admin.getByRole('radio', { name: '直连模式 direct' }).check()
   await admin.getByRole('button', { name: '保存配置' }).click()
   await expect(admin.getByRole('status')).toHaveText('配置已保存并生效')
-  await expect(page.locator('.workspace-service-name')).toHaveText('Updated visa service')
+  await expect(page.locator('.service-select-trigger')).toHaveText('Updated visa service')
   await expect(page.locator('.connection-mode')).toHaveText('直连模式')
   await page.getByRole('textbox', { name: 'path id', exact: true }).fill('direct-id')
   const target = new URL(baseline.spes[0].apiBaseUrl).origin
@@ -748,7 +752,7 @@ test('failed and slow services do not block switching or overwrite a newer docum
   await selectService(page, 'product-api')
   await expect(page.locator('.endpoint-summary')).toHaveText('Get product item')
   await expect(page.locator('.endpoint-summary')).toHaveText('Get product item', { timeout: 2000 })
-  await expect(page.locator('.workspace-service-name')).toHaveText('10040-产品服务-product-api')
+  await expect(page.locator('.service-select-trigger')).toHaveText('10040-产品服务-product-api')
 })
 
 async function checkSchemaCopies({ page, context, request: api }, mode, clipboardMode) {
@@ -1103,9 +1107,22 @@ test('uploads files and exports only HTTP operations', async ({ page }) => {
 test('desktop and mobile layouts fit their viewport with working mobile navigation', async ({ page }) => {
   await page.goto('/')
   await expect(page.locator('.code-box')).toBeVisible()
+  const headingLayout = async () => page.locator('.endpoint-header').evaluate(header => {
+    const method = header.querySelector('.method-badge').getBoundingClientRect()
+    const path = header.querySelector('.endpoint-path').getBoundingClientRect()
+    const summary = header.querySelector('.endpoint-summary').getBoundingClientRect()
+    return { methodY: method.y, pathY: path.y, pathBottom: path.bottom, pathX: path.x, summaryX: summary.x, summaryY: summary.y }
+  })
+  let heading = await headingLayout()
+  expect(Math.abs(heading.methodY - heading.pathY)).toBeLessThanOrEqual(2)
+  expect(heading.summaryX).toBe(heading.pathX)
+  expect(heading.summaryY).toBeGreaterThan(heading.pathBottom)
   await page.screenshot({ path: 'test-results/desktop-workspace.png', fullPage: true })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy()
   await page.setViewportSize({ width: 390, height: 844 })
+  heading = await headingLayout()
+  expect(heading.summaryX).toBe(heading.pathX)
+  expect(heading.summaryY).toBeGreaterThan(heading.pathBottom)
   await expect(page.getByRole('button', { name: '服务与接口', exact: true })).toBeVisible()
   await page.locator('.workspace-service').getByRole('button', { name: '收起测试面板' }).click()
   await expect(page.locator('.try-panel .code-box')).toBeHidden()
@@ -1145,6 +1162,11 @@ for (const clipboardMode of ['native', 'unavailable']) {
       ['复制接口请求地址', service.apiBaseUrl],
       ['复制 Swagger JSON 地址', service.swaggerJsonUrl],
     ]
+    await expect(page.locator('.workspace-service-name')).toHaveCount(0)
+    await expect(page.locator('.workspace-service-addresses')).toHaveCSS('flex-direction', 'column')
+    for (const address of await page.locator('.workspace-service-address').all()) {
+      await expect(address.locator(':scope > :first-child')).toHaveClass(/copy-button/)
+    }
     for (const theme of ['light', 'dark']) {
       if (theme === 'dark') await page.getByRole('button', { name: '切换主题', exact: true }).click()
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme)

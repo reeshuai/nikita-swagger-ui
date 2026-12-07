@@ -66,7 +66,6 @@ function Sidebar({ endpoints, selectedEndpoint, onSelectEndpoint, apiInfo, width
           <span className="service-count">{specs.length}</span>
         </div>}
         <div className="service-select-section">
-          <label className="search-label" htmlFor="service-select">服务</label>
           <div className={`service-select-wrapper ${serviceMenuOpen ? 'open' : ''}`} ref={serviceSelectRef}>
             <button id="service-select" type="button" className="service-select-trigger" aria-label="服务" aria-haspopup="listbox" aria-expanded={serviceMenuOpen} disabled={configLoading || !specs.length} title={selectedSpec?.name || (configLoading ? '加载配置…' : '暂无服务')} onClick={() => setServiceMenuOpen(open => !open)}>
               <Server size={16} />
@@ -98,8 +97,10 @@ function Sidebar({ endpoints, selectedEndpoint, onSelectEndpoint, apiInfo, width
           {searchTerm && <button className="search-clear" aria-label="清空搜索" title="清空搜索" onClick={() => setSearchTerm('')}><X size={14} /></button>}
         </div>
         {groupNames.length > 0 && <div className="nav-group-actions">
-          <button type="button" aria-label="全部展开" title="全部展开" onClick={() => setAllGroupsCollapsed(false)} disabled={!allGroupsCollapsed}><ChevronsDownUp size={15} /></button>
-          <button type="button" aria-label="全部收起" title="全部收起" onClick={() => setAllGroupsCollapsed(true)} disabled={allGroupsCollapsed}><ChevronsUpDown size={15} /></button>
+          <button type="button" aria-label={allGroupsCollapsed ? '全部展开' : '全部收起'} title={allGroupsCollapsed ? '全部展开' : '全部收起'}
+            onClick={() => setAllGroupsCollapsed(!allGroupsCollapsed)}>
+            {allGroupsCollapsed ? <ChevronsDownUp size={15} /> : <ChevronsUpDown size={15} />}
+          </button>
         </div>}
       </div>
       <nav className="nav-section" aria-label="接口列表">

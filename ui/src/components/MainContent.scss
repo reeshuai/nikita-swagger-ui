@@ -17,9 +17,31 @@
 }
 
 .endpoint-header {
-  display: flex;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
   align-items: center;
-  gap: 12px;
+  gap: 6px 10px;
+}
+
+.endpoint-details {
+  display: contents;
+}
+
+.endpoint-details > .endpoint-heading-field {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: start;
+}
+
+.endpoint-description {
+  grid-column: 2;
+  grid-row: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .endpoint-heading-field {
@@ -32,13 +54,16 @@
 
 .method-badge {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  padding: 0 10px;
-  height: 28px;
+  align-self: start;
+  transform: translateY(2px);
+  padding: 0 8px;
+  height: 24px;
   background-color: var(--accent-green);
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   color: #0C0C0C;
 
@@ -54,14 +79,16 @@
 }
 
 .endpoint-path {
-  font-size: 20px;
+  font-size: 16px;
+  line-height: 24px;
   font-weight: 600;
   color: var(--text-primary);
 }
 
 .endpoint-summary {
   min-width: 0;
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 20px;
   font-weight: 400;
   color: var(--text-secondary);
 }

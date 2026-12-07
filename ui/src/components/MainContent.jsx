@@ -110,16 +110,20 @@ function MainContent({ operation, apiData, spec, mode, styles, storageScope, the
       <div className="content-header">
         <div className="endpoint-header">
           <div className={`method-badge ${method.toLowerCase()}`}>{method}</div>
-          <div className="endpoint-heading-field">
-            <h1 className="endpoint-path">{path}</h1>
-            <CopyButton className="endpoint-copy" text={path} label="复制接口路径" />
+          <div className="endpoint-details">
+            <div className="endpoint-heading-field">
+              <h1 className="endpoint-path">{path}</h1>
+              <CopyButton className="endpoint-copy" text={path} label="复制接口路径" />
+            </div>
+            {(op.summary || op.description) && <div className="endpoint-description">
+              {op.summary && <div className="endpoint-heading-field">
+                <span className="endpoint-summary">{op.summary}</span>
+                <CopyButton className="endpoint-copy" text={op.summary} label="复制接口摘要" />
+              </div>}
+              {op.description && <p className="endpoint-desc">{op.description}</p>}
+            </div>}
           </div>
-          {op.summary && <div className="endpoint-heading-field">
-            <span className="endpoint-summary">{op.summary}</span>
-            <CopyButton className="endpoint-copy" text={op.summary} label="复制接口摘要" />
-          </div>}
         </div>
-        {op.description && <p className="endpoint-desc">{op.description}</p>}
       </div>
       <div className={`content-body-split${!enableTryPanel || isTryPanelCollapsed ? ' try-panel-collapsed' : ''}`}>
         <DocPanel op={op} styles={styles} theme={theme} resolveRef={resolveRef} groupedParams={groupedParams} requestBodySchema={requestBodySchema} multipartSchema={multipartSchema}
