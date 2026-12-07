@@ -3,7 +3,7 @@ import { buildRequestUrl, buildRequestHeaders, formEntries, requestContentType }
 import { proxyUrl } from '../utils/aggregator'
 import { prepareResponse } from '../utils/response'
 
-export function useApiRequest({ authToken, spec, mode, apiBaseUrl } = {}) {
+export function useApiRequest({ authToken, authentication, spec, mode, apiBaseUrl } = {}) {
   const [loading, setLoading] = useState(false)
   const [responseData, setResponseData] = useState(null)
   const activeRequest = useRef(null)
@@ -19,7 +19,7 @@ export function useApiRequest({ authToken, spec, mode, apiBaseUrl } = {}) {
       const contentType = requestContentType(op)
       const multipart = contentType === 'multipart/form-data'
       const encoded = contentType === 'application/x-www-form-urlencoded'
-      const headers = buildRequestHeaders(groupedParams, paramValues, authToken, multipart ? '' : contentType)
+      const headers = buildRequestHeaders(groupedParams, paramValues, authToken, multipart ? '' : contentType, authentication)
       const options = { method, headers, signal: controller.signal, credentials: 'omit', redirect: 'error' }
       if (!['GET', 'HEAD'].includes(method)) {
         if (multipart || encoded) {
@@ -30,7 +30,7 @@ export function useApiRequest({ authToken, spec, mode, apiBaseUrl } = {}) {
           options.body = requestBody
         }
       }
-      const target = buildRequestUrl(apiBaseUrl, path, groupedParams, paramValues)
+      const target = buildRequestUrl(apiBaseUrl, path, groupedParams, paramValues, authToken, authentication)
       const response = await fetch(proxyUrl(spec, mode, target), options)
       const text = await response.text()
       if (!controller.signal.aborted) setResponseData({
@@ -45,7 +45,7 @@ export function useApiRequest({ authToken, spec, mode, apiBaseUrl } = {}) {
       clearTimeout(timeout)
       if (activeRequest.current === controller) setLoading(false)
     }
-  }, [authToken, spec, mode, apiBaseUrl])
+  }, [authToken, authentication, spec, mode, apiBaseUrl])
   const clearResponse = useCallback(() => setResponseData(null), [])
   return { loading, responseData, sendRequest, clearResponse }
 }

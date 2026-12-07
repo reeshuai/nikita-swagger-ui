@@ -16,6 +16,41 @@ test.beforeEach(async ({ request }) => {
   expect(result.ok()).toBeTruthy()
 })
 
+for (const mode of ['proxy', 'direct']) {
+  test(`API key tokens remain raw in ${mode} mode and use a multiline editor`, async ({ page, request }) => {
+    const snapshot = await (await request.get('/api/aggregator/admin/config')).json()
+    const saved = await request.put('/api/aggregator/config', {
+      headers: { 'If-Match': snapshot.revision }, data: { ...baseline, mode },
+    })
+    expect(saved.ok()).toBeTruthy()
+    await page.route(/\/document\?|\/visa\/swagger\.json/, async route => {
+      const response = await route.fetch()
+      const document = await response.json()
+      document.components.securitySchemes = { CustomTokenAuth: { type: 'apiKey', in: 'header', name: 'Authorization' } }
+      document.security = [{ CustomTokenAuth: [] }]
+      await route.fulfill({ response, json: document })
+    })
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
+    await expect(page.locator('.code-box')).toContainText('authorization: <your_token>')
+    await expect(page.locator('.code-box')).not.toContainText('Bearer')
+    await page.getByRole('button', { name: '服务设置', exact: true }).click()
+    const editor = page.getByLabel('apiKey (CustomTokenAuth)', { exact: true })
+    await expect(editor).toHaveJSProperty('tagName', 'TEXTAREA')
+    await expect(editor).toHaveAttribute('rows', '4')
+    await editor.fill('raw-custom-token')
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await page.getByRole('textbox', { name: 'path id', exact: true }).fill('raw-auth')
+    await expect(page.locator('.code-box')).toContainText('authorization: raw-custom-token')
+    await page.getByRole('button', { name: 'send request', exact: true }).click()
+    await expect(page.locator('.response-display')).toContainText('"authorization": "raw-custom-token"')
+    await expect(page.locator('.response-display')).not.toContainText('Bearer')
+    await page.reload()
+    await page.getByRole('button', { name: '服务设置', exact: true }).click()
+    await expect(page.getByLabel('apiKey (CustomTokenAuth)', { exact: true })).toHaveValue('raw-custom-token')
+  })
+}
+
 test('switches Swagger 2/3 sources and isolates parameters, headers and tokens', async ({ page, context }) => {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))

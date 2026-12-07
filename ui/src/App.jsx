@@ -3,6 +3,7 @@ import { PanelLeft, PanelRightClose, PanelRightOpen, RefreshCw, Network, Radio, 
 import { AGGREGATOR_PATH, DEFAULT_UI_CONFIG, MIN_SIDEBAR_WIDTH, normalizeConfig } from '../../shared/config.js'
 import { documentUrl, parseEndpoints, readStorage, writeStorage } from './utils/aggregator'
 import { normalizeDocument } from './utils/document'
+import { getTokenAuthentication } from './utils/auth'
 import Sidebar from './components/Sidebar'
 import MainContent from './components/MainContent'
 import SettingsModal from './components/SettingsModal'
@@ -48,6 +49,7 @@ function App() {
   const candidate = selectedEndpoints[scope] ?? initialEndpoint
   const selectedOperation = endpoints.find(item => `${item.method} ${item.path}` === candidate) || endpoints[0] || null
   const selectedEndpoint = selectedOperation ? `${selectedOperation.method} ${selectedOperation.path}` : null
+  const authentication = useMemo(() => getTokenAuthentication(apiData, selectedOperation?.operation), [apiData, selectedOperation])
   const loading = configState.loading || (!!spec && activeDocument.loading)
   const error = configState.error || activeDocument.error
 
@@ -186,11 +188,11 @@ function App() {
           <div className="document-loading" role="status"><LoaderCircle className="spin" size={24} /><span>{configState.loading ? '加载服务配置…' : '加载接口文档…'}</span></div>
         ) : (
           <MainContent key={`${scope}:${selectedEndpoint}`} operation={selectedOperation} apiData={apiData} spec={spec} mode={mode} styles={config?.styles} theme={theme} storageScope={scope}
-            authToken={authToken} enableTryPanel={enableTryPanel} isTryPanelCollapsed={tryPanelCollapsed} hasApiData={!!apiData}
+            authToken={authToken} authentication={authentication} enableTryPanel={enableTryPanel} isTryPanelCollapsed={tryPanelCollapsed} hasApiData={!!apiData}
             error={error || (!spec ? '请通过管理页面添加服务。' : null)} onRetry={retry} />
         )}
       </div>
-      {isSettingsOpen && <SettingsModal key={scope} isOpen onClose={() => setIsSettingsOpen(false)} token={authToken}
+      {isSettingsOpen && <SettingsModal key={scope} isOpen onClose={() => setIsSettingsOpen(false)} token={authToken} authentication={authentication}
         onSaveToken={value => setTokens(previous => ({ ...previous, [scope]: value }))} spec={spec} mode={mode}
         onReloadConfig={() => { setConfigRevision(value => value + 1); setIsSettingsOpen(false) }} />}
       {isExportOpen && apiData && <ExportModal isOpen onClose={() => setIsExportOpen(false)} apiData={apiData} />}

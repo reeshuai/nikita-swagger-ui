@@ -11,6 +11,7 @@ export function useCodeExamples({
   requestBodySchema,
   op,
   authToken,
+  authentication,
 }) {
   return useMemo(() => {
     if (!path || !method) {
@@ -19,13 +20,11 @@ export function useCodeExamples({
 
     // Check if this is a multipart request
     const isMultipartRequest = !!op?.requestBody?.content?.['multipart/form-data']
-    const url = buildRequestUrl(apiBaseUrl, path, groupedParams, paramValues)
+    const exampleToken = authToken || (op?.security?.length && authentication ? '<your_token>' : '')
+    const url = buildRequestUrl(apiBaseUrl, path, groupedParams, paramValues, exampleToken, authentication)
 
     // Build headers
-    const requestHeaders = buildRequestHeaders(groupedParams, paramValues, authToken, isMultipartRequest ? '' : requestContentType(op))
-    if (!authToken && op?.security?.length) {
-      requestHeaders['Authorization'] = 'Bearer <your_token>'
-    }
+    const requestHeaders = buildRequestHeaders(groupedParams, paramValues, exampleToken, isMultipartRequest ? '' : requestContentType(op), authentication)
 
     // Build query params (handles nested params)
     const queryString = ''
@@ -300,7 +299,7 @@ fetch(url, options)
     }
 
     return { curl, java, go: goCode, nodejs, python }
-  }, [method, path, requestBody, paramValues, groupedParams, apiBaseUrl, multipartSchema, requestBodySchema, op, authToken])
+  }, [method, path, requestBody, paramValues, groupedParams, apiBaseUrl, multipartSchema, requestBodySchema, op, authToken, authentication])
 }
 
 export default useCodeExamples

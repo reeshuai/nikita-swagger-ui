@@ -1,8 +1,10 @@
+import { tokenHeaders } from './auth.js'
+
 function hasValue(value) {
   return value !== undefined && value !== null && value !== ''
 }
 
-export function buildRequestUrl(apiBaseUrl, path, groupedParams, paramValues) {
+export function buildRequestUrl(apiBaseUrl, path, groupedParams, paramValues, authToken, authentication) {
   const fullPath = path.replace(/\{([^}]+)\}/g, (_, key) => {
     const value = paramValues[`path_${key}`]
     return hasValue(value) ? encodeURIComponent(value) : `{${key}}`
@@ -27,13 +29,15 @@ export function buildRequestUrl(apiBaseUrl, path, groupedParams, paramValues) {
       }
     }
   }
+  if (authToken?.trim() && authentication?.type === 'apiKey' && authentication.in === 'query') {
+    query.set(authentication.name, authToken.trim())
+  }
   return `${url}${query.size ? `?${query}` : ''}`
 }
 
-export function buildRequestHeaders(groupedParams, paramValues, authToken, contentType) {
-  const headers = new Headers()
+export function buildRequestHeaders(groupedParams, paramValues, authToken, contentType, authentication) {
+  const headers = new Headers(tokenHeaders(authToken, authentication))
   if (contentType) headers.set('Content-Type', contentType)
-  if (authToken) headers.set('Authorization', `Bearer ${authToken}`)
   for (const param of groupedParams.header || []) {
     const value = paramValues[`header_${param.name}`]
     if (hasValue(value)) headers.set(param.name, value)

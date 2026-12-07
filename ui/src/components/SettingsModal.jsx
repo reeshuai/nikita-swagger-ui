@@ -2,8 +2,11 @@ import { useState, useEffect, useRef } from 'react'
 import { X, RefreshCw, Save } from 'lucide-react'
 import './SettingsModal.scss'
 
-function SettingsModal({ isOpen, onClose, token, onSaveToken, spec, mode, onReloadConfig }) {
+function SettingsModal({ isOpen, onClose, token, onSaveToken, spec, mode, authentication, onReloadConfig }) {
   const [inputToken, setInputToken] = useState(token || '')
+  const tokenLabel = authentication?.id
+    ? `${authentication.type}${authentication.scheme ? ` / ${authentication.scheme}` : ''} (${authentication.id})`
+    : authentication ? 'Bearer Token' : 'Auth Token'
   const dialog = useRef(null)
   useEffect(() => {
     if (isOpen) dialog.current?.showModal()
@@ -24,8 +27,11 @@ function SettingsModal({ isOpen, onClose, token, onSaveToken, spec, mode, onRelo
             <dt>Swagger JSON 地址</dt><dd>{spec?.swaggerJsonUrl || '—'}</dd>
           </dl>
           <div className="setting-item">
-            <label className="setting-label" htmlFor="auth-token">Bearer Token</label>
-            <input id="auth-token" type="password" className="setting-input" value={inputToken} onChange={event => setInputToken(event.target.value)} autoComplete="off" disabled={!spec} />
+            <label className="setting-label" htmlFor="auth-token">{tokenLabel}</label>
+            <textarea id="auth-token" className="setting-input" rows={4} value={inputToken} onChange={event => setInputToken(event.target.value)} autoComplete="off" spellCheck={false} aria-describedby="auth-token-hint" disabled={!spec} />
+            <p id="auth-token-hint" className="setting-hint">{authentication?.type === 'apiKey'
+              ? `接口请求将原样发送到${authentication.in === 'header' ? '请求头' : '查询参数'} ${authentication.name}，不自动添加 Bearer 前缀。`
+              : authentication ? '接口请求使用 Bearer 认证；已填写 Bearer 前缀时不会重复添加。' : '当前接口未声明支持的 Token 认证方式。'}</p>
           </div>
         </div>
         <div className="modal-footer settings-footer">
