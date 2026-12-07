@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react'
 import { AlertCircle, RefreshCw, Settings } from 'lucide-react'
 import { useSchemaResolver, useApiRequest, useEndpointParams } from '../hooks'
-import { requestContentType } from '../utils/request'
+import { defaultParamValues, requestContentType } from '../utils/request'
 import { copyText } from '../utils/clipboard'
 import { DocPanel, TryItPanel } from './main-content'
 import CopyButton from './CopyButton'
@@ -70,7 +70,8 @@ function MainContent({ operation, apiData, spec, mode, styles, storageScope, the
     ;(groups[parameter.in || 'query'] ||= []).push(parameter)
     return groups
   }, Object.create(null)), [resolvedParameters])
-  const { paramValues, requestBody, setRequestBody, updateParamValue } = useEndpointParams(method, path, requestBodyExample, storageScope)
+  const defaultValues = useMemo(() => defaultParamValues(groupedParams, multipartSchema), [groupedParams, multipartSchema])
+  const { paramValues, requestBody, setRequestBody, updateParamValue, resetParams, resetRevision } = useEndpointParams(method, path, requestBodyExample, storageScope, defaultValues)
   const apiBaseUrl = spec?.apiBaseUrl || ''
   const { loading, responseData, sendRequest } = useApiRequest({ authToken, authentication, spec, mode, apiBaseUrl })
   const handleSendRequest = () => {
@@ -128,7 +129,8 @@ function MainContent({ operation, apiData, spec, mode, styles, storageScope, the
           multipartSchema={multipartSchema} isMultipartRequest={isMultipartRequest} requestBody={requestBody} onRequestBodyChange={setRequestBody}
           groupedParams={groupedParams} paramValues={paramValues} onParamChange={updateParamValue} authToken={authToken} authentication={authentication} styles={styles} theme={theme}
           loading={loading} responseData={responseData} onSendRequest={handleSendRequest} onCopyResponse={handleCopyResponse}
-          responseCopySuccess={responseCopySuccess} validationError={validationError} onClearValidationError={() => setValidationError(null)} />}
+          responseCopySuccess={responseCopySuccess} validationError={validationError} onClearValidationError={() => setValidationError(null)}
+          resetRevision={resetRevision} onResetParams={() => { resetParams(); setValidationError(null) }} />}
       </div>
     </main>
   )

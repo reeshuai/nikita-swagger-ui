@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import hljs from 'highlight.js/lib/core'
 import json from 'highlight.js/lib/languages/json'
+import { RotateCcw } from 'lucide-react'
 import CodeExample from './CodeExample'
 import { useCodeExamples } from '../../hooks/useCodeExamples'
 import { copyText } from '../../utils/clipboard'
@@ -41,6 +42,8 @@ function TryItPanel({
   responseCopySuccess,
   validationError,
   onClearValidationError,
+  onResetParams,
+  resetRevision,
 }) {
   const [activeLang, setActiveLang] = useState('curl')
   const [copySuccess, setCopySuccess] = useState(false)
@@ -130,6 +133,7 @@ function TryItPanel({
 
       {/* Parameters Input */}
       <ParamsInput
+        key={`params-${resetRevision}`}
         groupedParams={groupedParams}
         paramValues={paramValues}
         onParamChange={onParamChange}
@@ -140,6 +144,7 @@ function TryItPanel({
       {/* Multipart Form Data Input */}
       {isMultipartRequest && (
         <MultipartInput
+          key={`form-${resetRevision}`}
           schema={multipartSchema}
           contentType={op?.requestBody?.content?.['multipart/form-data'] ? 'multipart/form-data' : 'application/x-www-form-urlencoded'}
           paramValues={paramValues}
@@ -200,14 +205,18 @@ function TryItPanel({
       )}
 
       {/* Send Button */}
-      <button
-        className="send-btn"
-        onClick={onSendRequest}
-        disabled={loading}
-      >
-        <SendIcon className="send-icon" />
-        {loading ? 'sending...' : 'send request'}
-      </button>
+      <div className="request-actions">
+        <button className="send-btn" onClick={onSendRequest} disabled={loading}>
+          <SendIcon className="send-icon" />
+          {loading ? 'sending...' : 'send request'}
+        </button>
+        {(Object.keys(groupedParams).length > 0 || requestBodySchema || multipartSchema) && (
+          <button type="button" className="reset-params-btn" disabled={loading}
+            title="还原当前接口的默认参数和请求体，并清空已选文件" onClick={() => { onResetParams(); setIsEditingBody(false) }}>
+            <RotateCcw size={14} aria-hidden="true" />还原默认
+          </button>
+        )}
+      </div>
 
       {/* Response Display */}
       <ResponseDisplay

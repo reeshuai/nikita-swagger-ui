@@ -857,6 +857,83 @@ for (const mode of ['proxy', 'direct']) {
   })
 }
 
+test('restores current request defaults, JSON body and cache without changing other endpoints or tokens', async ({ page }) => {
+  const service = baseline.spes[0]
+  const scope = `${service.id}:${service.swaggerJsonUrl}`
+  await page.addInitScript(({ scope }) => {
+    localStorage.setItem('aggregator.tokens', JSON.stringify({ [scope]: 'saved-token' }))
+    localStorage.setItem(`aggregator.params:${scope}:GET:/items/{id}`, JSON.stringify({ paramValues: { path_id: 'other-endpoint' } }))
+  }, { scope })
+  await page.route(/\/document\?/, async route => {
+    const response = await route.fetch()
+    const document = await response.json()
+    document.paths['/defaults/{id}'] = { post: {
+      tags: ['Items'], summary: 'Request defaults', parameters: [
+        { in: 'path', name: 'id', required: true, schema: { type: 'string', default: 'default-id' } },
+        { in: 'query', name: 'q', schema: { type: 'string', default: 'default-query' } },
+        { in: 'query', name: 'filter', schema: { type: 'object', properties: { limit: { type: 'integer', default: 0 } } } },
+        { in: 'header', name: 'X-Tenant', schema: { type: 'string' } },
+      ],
+      requestBody: { required: true, content: { 'application/json': { schema: {
+        type: 'object', properties: { name: { type: 'string', example: 'default-name' }, active: { type: 'boolean', default: false } },
+      } } } }, responses: { 200: { description: 'OK' } },
+    } }
+    await route.fulfill({ response, json: document })
+  })
+  await page.goto(`/?service=visa-api&endpoint=${encodeURIComponent('POST /defaults/{id}')}`)
+  const id = page.getByLabel('path id', { exact: true })
+  const query = page.getByLabel('query q', { exact: true })
+  const limit = page.getByLabel('query filter.limit', { exact: true })
+  const tenant = page.getByLabel('header X-Tenant', { exact: true })
+  const body = page.getByLabel('JSON request body', { exact: true })
+  const defaultBody = JSON.stringify({ name: 'default-name', active: false }, null, 2)
+  await expect(id).toHaveValue('default-id')
+  await expect(query).toHaveValue('default-query')
+  await expect(limit).toHaveValue('0')
+  await expect(body).toHaveValue(defaultBody)
+  await id.fill('')
+  await query.fill('changed')
+  await limit.fill('12')
+  await tenant.fill('changed-tenant')
+  await body.fill('{invalid')
+  await page.getByRole('button', { name: 'send request', exact: true }).click()
+  await expect(page.locator('.validation-error')).toBeVisible()
+  await page.getByRole('button', { name: '还原默认', exact: true }).click()
+  await expect(id).toHaveValue('default-id')
+  await expect(query).toHaveValue('default-query')
+  await expect(limit).toHaveValue('0')
+  await expect(tenant).toHaveValue('')
+  await expect(body).toHaveValue(defaultBody)
+  await expect(page.locator('.validation-error')).toHaveCount(0)
+  await expect(page.locator('.code-box')).toContainText('default-query')
+  await expect.poll(() => page.evaluate(scope => JSON.parse(localStorage.getItem(`aggregator.params:${scope}:POST:/defaults/{id}`))?.requestBody, scope)).toBe(defaultBody)
+  await page.getByRole('button', { name: /GET.*\/items/ }).click()
+  await expect(id).toHaveValue('other-endpoint')
+  await page.getByRole('button', { name: /POST.*\/defaults/ }).click()
+  await expect(id).toHaveValue('default-id')
+  await page.reload()
+  await expect(body).toHaveValue(defaultBody)
+  await expect(query).toHaveValue('default-query')
+  await expect.poll(() => page.evaluate(scope => JSON.parse(localStorage.getItem('aggregator.tokens'))[scope], scope)).toBe('saved-token')
+})
+
+test('restoring request defaults clears uploaded files and form values', async ({ page }) => {
+  await page.goto(`/?service=visa-api&endpoint=${encodeURIComponent('POST /upload')}`)
+  await page.getByRole('button', { name: 'send request', exact: true }).click()
+  await expect(page.locator('.validation-error')).toBeVisible()
+  const file = page.getByLabel('body file', { exact: true })
+  await file.setInputFiles({ name: 'test.txt', mimeType: 'text/plain', buffer: Buffer.from('upload payload') })
+  await page.getByLabel('body note', { exact: true }).fill('changed note')
+  await page.getByRole('button', { name: '还原默认', exact: true }).click()
+  await expect.poll(() => file.evaluate(input => input.files.length)).toBe(0)
+  await expect(page.getByLabel('body note', { exact: true })).toHaveValue('')
+  await expect(page.locator('.validation-error')).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByLabel('body note', { exact: true })).toHaveValue('')
+  await page.getByRole('button', { name: 'send request', exact: true }).click()
+  await expect(page.locator('.validation-error')).toContainText('file 是必填项')
+})
+
 test('uploads files and exports only HTTP operations', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: /POST.*\/upload/ }).click()

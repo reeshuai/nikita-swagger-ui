@@ -4,6 +4,33 @@ function hasValue(value) {
   return value !== undefined && value !== null && value !== ''
 }
 
+export function defaultParamValues(groupedParams, formSchema) {
+  const values = {}
+  const exampleValue = (schema, parameter = {}) => parameter.default ?? schema?.default
+    ?? parameter.example ?? schema?.example ?? schema?.examples?.[0]
+    ?? Object.values(parameter.examples || {}).find(example => example?.value !== undefined)?.value
+  const add = (key, schema, value) => {
+    if (value == null || schema?.format === 'binary' || schema?.type === 'file' || schema?.items?.format === 'binary') return
+    values[key] = Array.isArray(value) ? value.join(',') : typeof value === 'object' ? JSON.stringify(value) : String(value)
+  }
+  for (const [location, parameters] of Object.entries(groupedParams)) {
+    for (const parameter of parameters) {
+      const schema = parameter.resolvedSchema || parameter.schema
+      const value = exampleValue(schema, parameter)
+      if (schema?.properties) {
+        for (const [name, property] of Object.entries(schema.properties)) {
+          add(`${location}_${parameter.name}.${name}`, property, value?.[name] ?? exampleValue(property))
+        }
+      } else add(`${location}_${parameter.name}`, schema, value)
+    }
+  }
+  const formDefaults = exampleValue(formSchema)
+  for (const [name, property] of Object.entries(formSchema?.properties || {})) {
+    add(`body_${name}`, property, formDefaults?.[name] ?? exampleValue(property))
+  }
+  return values
+}
+
 export function buildRequestUrl(apiBaseUrl, path, groupedParams, paramValues, authToken, authentication) {
   const fullPath = path.replace(/\{([^}]+)\}/g, (_, key) => {
     const value = paramValues[`path_${key}`]
