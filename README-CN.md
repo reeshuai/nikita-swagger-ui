@@ -130,6 +130,10 @@ bash docker_deploy.sh 1.0.0
 
 `docker_build.sh` 只执行 `docker build`，由 Dockerfile 在镜像内安装依赖并构建前端。版本号后可追加 Docker 构建参数，例如 `bash docker_build.sh 1.0.1 --no-cache`。构建不会启动或更新容器。
 
+构建使用 BuildKit 缓存：依赖仅安装一次，前端构建与生产依赖裁剪共用该安装结果，运行镜像不再执行第二次 `npm ci`。只修改源码或镜像版本号时会复用依赖层；修改 `package.json`、`ui/package.json` 或锁文件时重新安装，并优先使用持久化的 npm 下载缓存。同一个 Docker builder 上的缓存可跨版本复用，清理 builder 缓存或换构建机器后需要重新准备。宿主机 `node_modules` 仍从构建上下文中排除，避免 Windows/macOS 与 Alpine 的原生依赖不兼容。`--no-cache` 跳过镜像层缓存，但不会清除 npm 下载缓存。
+
+源码通过 BuildKit 只读挂载到构建容器，UI 编译后输出到 `/out/ui/dist`。服务端为直接运行的 JavaScript，无需编译；构建时检查 `server`、`shared` 的 JavaScript 语法后收集到 `/out`。最终运行镜像只复制 `/out`、生产依赖和运行所需的包清单，不包含 UI 源码或构建工具。缓存挂载由 Docker builder 管理，无需把宿主机 `/root/.npm` 暴露给容器。
+
 `docker_deploy.sh` 使用本地已有镜像，不执行构建或拉取。脚本会创建 `./data`，将目录及其内容的所有者设置为容器中的 `node` 用户（UID/GID 1000），启动服务并显示容器状态。部署前需要先构建或拉取对应镜像。后续部署或回滚到已有版本时，只需执行部署脚本，配置和日志会保留。
 
 两个脚本的默认镜像名称为 `nikita-swagger-ui`，默认版本为 `latest`。可通过 `IMAGE_NAME` 指定镜像仓库，通过 `IMAGE_TAG` 指定默认版本；命令行版本参数优先：
