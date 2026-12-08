@@ -1,8 +1,9 @@
 import express from 'express'
 import http from 'node:http'
 import https from 'node:https'
-import { readFile } from 'node:fs/promises'
-import { createHash, timingSafeEqual } from 'node:crypto'
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import path from 'node:path'
 import { AGGREGATOR_PATH, httpUrl, normalizeConfig } from '../shared/config.js'
 import { normalizeStoredConfig } from './config.js'
 
@@ -74,8 +75,14 @@ export function createApp({ config, configFile, store, staticDir, devMiddleware,
   const app = express()
   app.disable('x-powered-by')
   const getConfig = async () => store ? store.get() : normalizeStoredConfig(config ?? JSON.parse(await readFile(configFile, 'utf8')))
+  const configPath = store?.file || configFile
+  const swaggerFilePath = fileId => path.join(path.dirname(path.resolve(configPath)), 'swagger-json', `${fileId}.json`)
+  const referencedSwaggerFiles = config => new Set((config?.spes || [])
+    .filter(spec => spec.swaggerJsonFile && typeof spec.swaggerJsonFileId === 'string')
+    .map(spec => spec.swaggerJsonFileId))
   const requireAdmin = async (req, res, next) => {
     const settings = await getConfig()
+    if (!settings.allowLogin) return res.status(403).json({ error: '管理登录已在配置文件中禁用。' })
     const token = settings.adminToken || ''
     if (token) {
       const supplied = req.headers.authorization || ''
@@ -99,6 +106,37 @@ export function createApp({ config, configFile, store, staticDir, devMiddleware,
     if (!store) return res.status(405).json({ error: 'Configuration editing is unavailable' })
     res.json({ ...await store.snapshot(), requiresAuth: Boolean((await getConfig()).adminToken) })
   })
+  app.post(`${AGGREGATOR_PATH}/admin/specs/:id/swagger-json`, requireAdmin, (req, res, next) => {
+    if (!isSameHost(req)) return res.status(403).json({ error: 'Cross-origin configuration writes are not allowed' })
+    next()
+  }, express.json({ limit: '20mb' }), async (req, res) => {
+    if (!configPath) return res.status(405).json({ error: 'Swagger file uploads are unavailable' })
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/.test(req.params.id)) return res.status(400).json({ error: 'Invalid service id' })
+    const document = req.body?.document
+    if (!document || typeof document !== 'object' || Array.isArray(document)
+      || !document.paths || typeof document.paths !== 'object' || Array.isArray(document.paths)
+      || !(document.swagger === '2.0' || /^3\.\d+\.\d+/.test(document.openapi || ''))) {
+      return res.status(400).json({ error: '上传文件不是有效的 Swagger 2.0 或 OpenAPI 3.x JSON 文档。' })
+    }
+    try {
+      const originalName = typeof req.body.fileName === 'string' ? req.body.fileName : 'swagger.json'
+      const maxNameLength = Math.max(1, 255 - req.params.id.length - 15)
+      const safeFileName = originalName
+        .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim().replace(/[. ]+$/, '').slice(0, Math.min(150, maxNameLength)) || 'swagger.json'
+      const fileId = `${req.params.id}_${safeFileName}_${Date.now()}`
+      const target = swaggerFilePath(fileId)
+      await mkdir(path.dirname(target), { recursive: true })
+      const temporary = path.join(path.dirname(target), `.${randomUUID()}.tmp`)
+      try {
+        await writeFile(temporary, `${JSON.stringify(document)}\n`, { flag: 'wx', mode: 0o600 })
+        await rename(temporary, target)
+      } finally { await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error }) }
+      res.json({ uploaded: true, fileId })
+    } catch (error) {
+      logger.error(error.message)
+      res.status(500).json({ error: 'Swagger JSON 文件保存失败，请检查数据目录的写入权限。' })
+    }
+  })
   app.put(`${AGGREGATOR_PATH}/config`, requireAdmin, (req, res, next) => {
     if (!isSameHost(req)) {
       return res.status(403).json({ error: 'Cross-origin configuration writes are not allowed' })
@@ -112,7 +150,16 @@ export function createApp({ config, configFile, store, staticDir, devMiddleware,
     } catch (error) {
       return res.status(400).json({ error: error.message })
     }
-    const saved = await store.save(settings, req.get('if-match'))
+    const { previousConfig, ...saved } = await store.save(settings, req.get('if-match'))
+    const currentFiles = referencedSwaggerFiles(saved.config)
+    for (const fileId of referencedSwaggerFiles(previousConfig)) {
+      if (currentFiles.has(fileId)) continue
+      try {
+        await unlink(swaggerFilePath(fileId))
+      } catch (error) {
+        if (error.code !== 'ENOENT') logger.error(`Unable to remove unreferenced Swagger JSON file: ${error.message}`)
+      }
+    }
     await logger.configure?.({
       directory: saved.config.logDirectory,
       retentionDays: saved.config.logRetentionDays,
@@ -124,21 +171,32 @@ export function createApp({ config, configFile, store, staticDir, devMiddleware,
     const settings = await getConfig()
     const spec = settings.spes.find(item => item.id === req.params.id)
     if (!spec) return res.status(404).json({ error: 'Unknown service' })
-    if (settings.mode !== 'proxy') {
-      return res.status(409).json({ error: 'Proxy endpoints are disabled in direct mode' })
-    }
     const suffix = new URL(req.url, 'http://localhost')
     let target
     if (suffix.pathname === '/document' && ['GET', 'HEAD'].includes(req.method)) {
-      const source = spec.swaggerJsonUrl
-      if (suffix.searchParams.has('source') && suffix.searchParams.get('source') !== source) {
-        return res.status(409).json({ error: 'Service configuration changed; reload the service list' })
+      if (spec.swaggerJsonSource === 'file') {
+        if (suffix.searchParams.get('source') !== 'uploaded') {
+          return res.status(409).json({ error: 'Service configuration changed; reload the service list' })
+        }
+        try {
+          const document = await readFile(swaggerFilePath(spec.swaggerJsonFileId))
+          if (suffix.searchParams.get('download') === '1') res.attachment(spec.swaggerJsonFileName || 'swagger.json')
+          res.type('application/json').send(document)
+        } catch (error) {
+          if (error.code === 'ENOENT') return res.status(404).json({ error: 'Uploaded Swagger JSON file was not found' })
+          throw error
+        }
+        return
       }
+      if (spec.mode !== 'proxy') return res.status(409).json({ error: 'Proxy document endpoint is disabled in direct mode' })
+      const source = spec.swaggerJsonUrl
+      if (suffix.searchParams.has('source') && suffix.searchParams.get('source') !== source) return res.status(409).json({ error: 'Service configuration changed; reload the service list' })
       target = new URL(source)
     } else if (suffix.pathname === '/request') {
-      if (!settings.enableTryPanel) {
+      if (!spec.enableTryPanel || !spec.apiBaseUrl) {
         return res.status(403).json({ error: 'API testing is disabled (enableTryPanel is false)' })
       }
+      if (spec.mode !== 'proxy') return res.status(409).json({ error: 'Proxy endpoints are disabled in direct mode' })
       try {
         target = httpUrl(suffix.searchParams.get('url'), 'Request URL')
         if (target.origin !== new URL(spec.apiBaseUrl).origin) {
@@ -150,7 +208,7 @@ export function createApp({ config, configFile, store, staticDir, devMiddleware,
     } else {
       return res.status(404).json({ error: 'Unknown proxy endpoint' })
     }
-    proxyRequest(req, res, target, settings.proxyTimeoutMs, suffix.pathname === '/request')
+    proxyRequest(req, res, target, spec.proxyTimeoutMs, suffix.pathname === '/request')
   })
   app.use(AGGREGATOR_PATH, (req, res) => res.status(404).json({ error: 'Unknown aggregator endpoint' }))
   if (devMiddleware) {

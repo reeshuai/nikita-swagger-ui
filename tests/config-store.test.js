@@ -4,9 +4,9 @@ import { mkdtemp, readFile, writeFile, stat, readdir, rm } from 'node:fs/promise
 import os from 'node:os'
 import path from 'node:path'
 import { ConfigStore } from '../server/config-store.js'
-import { DEFAULT_STYLE_CONFIG, normalizeConfig } from '../shared/config.js'
+import { CONFIG_PROPERTY_VERSION, DEFAULT_STYLE_CONFIG, normalizeConfig } from '../shared/config.js'
 
-const settings = { mode: 'direct', proxyTimeoutMs: 15000, isShowLogo: false, logoText: 'Swagger Aggregator', enableTryPanel: false, sidebarMaxWidth: '600px', logDirectory: './logs', logRetentionDays: 7, styles: DEFAULT_STYLE_CONFIG, spes: [{ id: 'one', name: 'One', apiBaseUrl: 'http://localhost:8080', swaggerJsonUrl: 'http://localhost:8080/swagger.json' }] }
+const settings = { configPropertyVersion: CONFIG_PROPERTY_VERSION, allowLogin: true, isShowLogo: false, logoText: 'Swagger Aggregator', sidebarMaxWidth: '600px', logDirectory: './logs', logRetentionDays: 7, styles: DEFAULT_STYLE_CONFIG, spes: [{ id: 'one', name: 'One', apiBaseUrl: 'http://localhost:8080', swaggerJsonUrl: 'http://localhost:8080/swagger.json', swaggerJsonSource: 'url', mode: 'direct', proxyTimeoutMs: 15000, enableTryPanel: true }] }
 
 async function fixture(t, options) {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'swagger-config-'))
@@ -21,11 +21,14 @@ test('creates missing directories and default config, preserves existing config 
   const { store, file } = await fixture(t)
   assert.equal((await store.get()).spes.length, 2)
   assert.equal((await store.get()).isShowLogo, false)
-  assert.equal(JSON.parse(await readFile(file, 'utf8')).enableTryPanel, false)
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).spes[0].enableTryPanel, true)
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).configPropertyVersion, 'v1.0')
   assert.equal((await store.get()).sidebarMaxWidth, '900px')
   assert.equal((await store.get()).logDirectory, './logs')
   assert.equal((await store.get()).logRetentionDays, 7)
-  assert.equal(JSON.parse(await readFile(file, 'utf8')).proxyTimeoutMs, 15000)
+  assert.equal((await store.get()).allowLogin, true)
+  assert.ok(Number.isFinite(Date.parse(JSON.parse(await readFile(file, 'utf8')).lastSavedAt)))
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).spes[0].proxyTimeoutMs, 15000)
   assert.deepEqual((await store.get()).styles, normalizeConfig({ spes: [] }).styles)
   assert.equal((await store.get()).styles.path.description, '侧边栏接口列表中显示的 HTTP 路径。')
   const { adminAccount, adminToken } = await store.get()
@@ -34,17 +37,32 @@ test('creates missing directories and default config, preserves existing config 
   const other = new ConfigStore(path.join(path.dirname(file), 'other-config.json'))
   assert.notEqual((await other.initialize()).adminToken, adminToken)
   await store.save(settings)
+  const savedAt = JSON.parse(await readFile(file, 'utf8')).lastSavedAt
   const restarted = new ConfigStore(file)
-  assert.deepEqual(await restarted.initialize(), { ...settings, adminAccount, adminToken })
+  assert.deepEqual(await restarted.initialize(), { ...settings, adminAccount, adminToken, lastSavedAt: savedAt })
 })
 
 test('persists validated changes and reads external file edits without restarting', async t => {
   const { store, file } = await fixture(t)
   const { adminAccount, adminToken } = await store.get()
   await store.save(settings)
-  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { ...settings, adminAccount, adminToken })
+  const saved = JSON.parse(await readFile(file, 'utf8'))
+  assert.deepEqual(saved, { ...settings, adminAccount, adminToken, lastSavedAt: saved.lastSavedAt })
+  assert.ok(Number.isFinite(Date.parse(saved.lastSavedAt)))
   await writeFile(file, JSON.stringify({ mode: 'proxy', spes: [] }))
   assert.deepEqual(await store.get(), normalizeConfig({ mode: 'proxy', spes: [] }))
+})
+
+test('updates lastSavedAt on each save and preserves allowLogin unless explicitly changed', async t => {
+  const { store, file } = await fixture(t)
+  const initial = JSON.parse(await readFile(file, 'utf8')).lastSavedAt
+  await new Promise(resolve => setTimeout(resolve, 5))
+  await store.save({ ...settings, allowLogin: false })
+  const saved = JSON.parse(await readFile(file, 'utf8'))
+  assert.equal(saved.allowLogin, false)
+  assert.ok(Date.parse(saved.lastSavedAt) > Date.parse(initial))
+  await store.save(settings)
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).allowLogin, true)
 })
 
 test('reports generated credentials after creation without repeating them on saves or restarts', async t => {
@@ -78,17 +96,20 @@ test('rejects invalid modes, duplicate ids and unsafe URLs without replacing con
   const { store } = await fixture(t)
   const original = await store.get()
   for (const invalid of [
-    { ...settings, mode: 'invalid' },
+    { ...settings, allowLogin: 'false' },
+    { ...settings, lastSavedAt: 'invalid-date' },
+    { ...settings, spes: [{ ...settings.spes[0], mode: 'invalid' }] },
     { ...settings, isShowLogo: 'false' },
     ...['', ' ', null, 1, false, {}, 'line\nbreak', 'x'.repeat(101)].map(logoText => ({ ...settings, logoText })),
-    ...['false', 'true', 0, 1, null, {}].map(enableTryPanel => ({ ...settings, enableTryPanel })),
-    ...[0, -1, 1.5, '15000', null, 2147483648, Infinity, NaN, true].map(proxyTimeoutMs => ({ ...settings, proxyTimeoutMs })),
+    ...['false', 'true', 0, 1, null, {}].map(enableTryPanel => ({ ...settings, spes: [{ ...settings.spes[0], enableTryPanel }] })),
+    ...[0, -1, 1.5, '15000', null, 2147483648, Infinity, NaN, true].map(proxyTimeoutMs => ({ ...settings, spes: [{ ...settings.spes[0], proxyTimeoutMs }] })),
+    ...['bad', null, 1].map(mode => ({ ...settings, spes: [{ ...settings.spes[0], mode }] })),
     ...['', 1, null, '../logs\ninvalid'].map(logDirectory => ({ ...settings, logDirectory })),
     ...[0, -1, 7.5, '7', 3651, null].map(logRetentionDays => ({ ...settings, logRetentionDays })),
     ...[259, 0, -1, 600.5, Infinity, NaN, true, {}, '600', 'auto', '50%', '600.5px'].map(sidebarMaxWidth => ({ ...settings, sidebarMaxWidth })),
     { ...settings, spes: [settings.spes[0], settings.spes[0]] },
     { ...settings, spes: [{ ...settings.spes[0], id: '../path' }] },
-    ...['', '/api', '//example.com', 'file:///etc/passwd', 'http://user:secret@example.com', 'http://example.com?key=1', 'https://example.com#fragment'].map(apiBaseUrl => ({
+    ...['/api', '//example.com', 'file:///etc/passwd', 'http://user:secret@example.com', 'http://example.com?key=1', 'https://example.com#fragment'].map(apiBaseUrl => ({
       ...settings, spes: [{ ...settings.spes[0], apiBaseUrl }],
     })),
     { ...settings, spes: [{ id: 'one', url: 'http://example.com/swagger.json' }] },
@@ -100,7 +121,45 @@ test('rejects invalid modes, duplicate ids and unsafe URLs without replacing con
 })
 
 test('accepts specs alias and empty configuration', () => {
-  assert.deepEqual(normalizeConfig({ specs: [] }), { mode: 'proxy', proxyTimeoutMs: 15000, isShowLogo: false, logoText: 'Swagger Aggregator', enableTryPanel: false, sidebarMaxWidth: '900px', logDirectory: './logs', logRetentionDays: 7, styles: normalizeConfig({ spes: [] }).styles, spes: [] })
+  assert.deepEqual(normalizeConfig({ specs: [] }), { configPropertyVersion: 'v1.0', allowLogin: true, isShowLogo: false, logoText: 'Swagger Aggregator', sidebarMaxWidth: '900px', logDirectory: './logs', logRetentionDays: 7, styles: normalizeConfig({ spes: [] }).styles, spes: [] })
+})
+
+test('migrates missing config property version to v1.0 and rejects unknown future versions', async t => {
+  const { store, file } = await fixture(t)
+  const legacy = { ...settings }
+  delete legacy.configPropertyVersion
+  await writeFile(file, JSON.stringify(legacy))
+  assert.equal((await new ConfigStore(file).initialize()).configPropertyVersion, 'v1.0')
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).configPropertyVersion, 'v1.0')
+  await writeFile(file, JSON.stringify({ ...settings, configPropertyVersion: 'v99.0' }))
+  await assert.rejects(new ConfigStore(file).initialize(), /No configuration migration is registered/)
+})
+
+test('sets service defaults and always disables test panel without an API address', () => {
+  const normalized = normalizeConfig({ spes: [{ id: 'one', apiBaseUrl: '', swaggerJsonUrl: 'https://docs.example.com/openapi.json' }] })
+  assert.deepEqual(normalized.spes[0], {
+    id: 'one', name: 'one', apiBaseUrl: '', swaggerJsonUrl: 'https://docs.example.com/openapi.json',
+    swaggerJsonSource: 'url', mode: 'direct', proxyTimeoutMs: 15000, enableTryPanel: false,
+  })
+})
+
+test('keeps an uploaded Swagger file and URL while validating the selected source', () => {
+  const service = {
+    id: 'one', apiBaseUrl: 'https://api.example.com', swaggerJsonUrl: '', swaggerJsonFile: true,
+    swaggerJsonFileId: 'one_api.json_1730000000000', swaggerJsonFileName: 'api.json',
+  }
+  assert.equal(normalizeConfig({ spes: [service] }).spes[0].swaggerJsonFileName, 'api.json')
+  const bothSources = normalizeConfig({ spes: [{ ...service, swaggerJsonUrl: 'https://docs.example.com/api.json', swaggerJsonSource: 'file' }] }).spes[0]
+  assert.equal(bothSources.swaggerJsonUrl, 'https://docs.example.com/api.json')
+  assert.equal(bothSources.swaggerJsonSource, 'file')
+  assert.equal(normalizeConfig({ spes: [{ ...service, swaggerJsonUrl: 'https://docs.example.com/api.json', swaggerJsonSource: 'url' }] }).spes[0].swaggerJsonFileId, service.swaggerJsonFileId)
+  const legacyFileId = 'b704ca65-b5f0-484f-9694-a44bfb745790'
+  assert.equal(normalizeConfig({ spes: [{ ...service, swaggerJsonFileId: legacyFileId }] }).spes[0].swaggerJsonFileId, legacyFileId)
+  for (const invalid of [
+    { ...service, swaggerJsonFileId: undefined },
+    { ...service, swaggerJsonSource: 'unsupported' },
+    { ...service, swaggerJsonFileName: '../api.json' },
+  ]) assert.throws(() => normalizeConfig({ spes: [invalid] }))
 })
 
 test('adds default logo text to legacy files and persists custom text without changing credentials', async t => {
@@ -109,9 +168,12 @@ test('adds default logo text to legacy files and persists custom text without ch
   const { logoText, ...legacy } = original
   assert.equal(logoText, 'Swagger Aggregator')
   await writeFile(file, JSON.stringify(legacy))
-  assert.deepEqual(await new ConfigStore(file).initialize(), original)
+  const migrated = await new ConfigStore(file).initialize()
+  assert.equal(migrated.logoText, original.logoText)
+  assert.ok(Number.isFinite(Date.parse(migrated.lastSavedAt)))
   const content = await readFile(file, 'utf8')
-  assert.deepEqual(JSON.parse(content), original)
+  const persisted = JSON.parse(content)
+  assert.deepEqual(persisted, { ...original, lastSavedAt: persisted.lastSavedAt })
   await new ConfigStore(file).initialize()
   assert.equal(await readFile(file, 'utf8'), content)
   await store.save({ ...original, logoText: '  我的 API  ' })
@@ -121,40 +183,34 @@ test('adds default logo text to legacy files and persists custom text without ch
   assert.equal(restarted.adminToken, original.adminToken)
 })
 
-test('adds a disabled test panel to legacy files and preserves an explicitly enabled panel', async t => {
+test('migrates global test panel settings into legacy services', async t => {
   const { store, file } = await fixture(t)
   const original = await store.get()
-  const { enableTryPanel, ...legacy } = original
-  assert.equal(enableTryPanel, false)
+  const legacy = { ...original, mode: 'proxy', proxyTimeoutMs: 12345, enableTryPanel: true,
+    spes: original.spes.map(({ mode, proxyTimeoutMs, enableTryPanel, ...service }) => service) }
   await writeFile(file, JSON.stringify(legacy))
-  assert.deepEqual(await new ConfigStore(file).initialize(), original)
-  const content = await readFile(file, 'utf8')
-  assert.deepEqual(JSON.parse(content), original)
-  await new ConfigStore(file).initialize()
-  assert.equal(await readFile(file, 'utf8'), content)
-  await store.save({ ...original, enableTryPanel: true })
-  assert.equal((await new ConfigStore(file).initialize()).enableTryPanel, true)
+  const migrated = await new ConfigStore(file).initialize()
+  assert.ok(migrated.spes.every(service => service.mode === 'proxy' && service.proxyTimeoutMs === 12345 && service.enableTryPanel))
+  const content = JSON.parse(await readFile(file, 'utf8'))
+  assert.equal(Object.hasOwn(content, 'mode'), false)
+  assert.ok(content.spes.every(service => service.mode === 'proxy' && service.proxyTimeoutMs === 12345 && service.enableTryPanel))
 })
 
-test('adds the proxy timeout to existing files once without changing credentials or services', async t => {
+test('adds per-service timeout defaults to legacy files', async t => {
   const { store, file } = await fixture(t)
   const original = await store.get()
-  const { proxyTimeoutMs, ...legacy } = original
-  assert.equal(proxyTimeoutMs, 15000)
+  const legacy = { ...original, mode: 'proxy', proxyTimeoutMs: 25000,
+    spes: original.spes.map(({ mode, proxyTimeoutMs, ...service }) => service) }
   await writeFile(file, JSON.stringify(legacy))
-  assert.deepEqual(await new ConfigStore(file).initialize(), original)
-  const content = await readFile(file, 'utf8')
-  assert.deepEqual(JSON.parse(content), original)
-  await new ConfigStore(file).initialize()
-  assert.equal(await readFile(file, 'utf8'), content)
-  await store.save({ ...original, proxyTimeoutMs: 32000 })
-  assert.equal((await new ConfigStore(file).initialize()).proxyTimeoutMs, 32000)
+  const migrated = await new ConfigStore(file).initialize()
+  assert.ok(migrated.spes.every(service => service.mode === 'proxy' && service.proxyTimeoutMs === 25000))
 })
 
 test('persists logo visibility and sidebar width in pixels through snapshots and restarts', async t => {
   const { store, file } = await fixture(t)
   await store.save({ ...settings, isShowLogo: true, sidebarMaxWidth: 800 })
-  const expected = { ...settings, isShowLogo: true, sidebarMaxWidth: '800px' }
+  const savedAt = JSON.parse(await readFile(file, 'utf8')).lastSavedAt
+  const expected = { ...settings, isShowLogo: true, sidebarMaxWidth: '800px', lastSavedAt: savedAt }
   assert.deepEqual((await store.snapshot()).config, expected)
   const restarted = new ConfigStore(file)
   const { adminAccount, adminToken } = await store.get()
@@ -193,7 +249,8 @@ test('single-file Docker bind mount fallback preserves inode and truncates short
   const { adminAccount, adminToken } = await store.get()
   await store.save({ mode: 'direct', spes: [] })
   assert.equal((await stat(file)).ino, before.ino)
-  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { ...normalizeConfig({ mode: 'direct', spes: [] }), adminAccount, adminToken })
+  const saved = JSON.parse(await readFile(file, 'utf8'))
+  assert.deepEqual(saved, { ...normalizeConfig({ mode: 'direct', spes: [] }), adminAccount, adminToken, lastSavedAt: saved.lastSavedAt })
   assert.deepEqual(await readdir(path.dirname(file)), ['swagger-config.json'])
 })
 
@@ -211,7 +268,9 @@ test('preserves private admin credentials on public config saves and excludes th
   const { store, file } = await fixture(t)
   await store.save({ ...settings, adminAccount: 'admin54321', adminToken: 'file-secret' })
   const before = await store.snapshot()
-  assert.deepEqual(before.config, settings)
+  const { lastSavedAt, ...publicConfig } = before.config
+  assert.deepEqual(publicConfig, settings)
+  assert.ok(Number.isFinite(Date.parse(lastSavedAt)))
   assert.equal((await store.get()).adminToken, 'file-secret')
   assert.equal((await store.get()).adminAccount, 'admin54321')
   await store.save({ mode: 'proxy', spes: [] }, before.revision)
@@ -241,9 +300,10 @@ test('migrates legacy service addresses once and persists the generated account'
   assert.equal(migrated.adminToken, 'existing-secret')
   assert.deepEqual(migrated.spes, [{
     id: 'one', name: 'One', apiBaseUrl: 'http://localhost:8080/gateway',
-    swaggerJsonUrl: 'http://localhost:8080/gateway/swagger.json?key=1&x=2',
+    swaggerJsonUrl: 'http://localhost:8080/gateway/swagger.json?key=1&x=2', swaggerJsonSource: 'url', mode: 'direct', proxyTimeoutMs: 15000, enableTryPanel: true,
   }])
-  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), migrated)
+  const persisted = JSON.parse(await readFile(file, 'utf8'))
+  assert.deepEqual(persisted, { ...migrated, lastSavedAt: persisted.lastSavedAt })
   assert.deepEqual(await new ConfigStore(file).initialize(), migrated)
 })
 
@@ -263,7 +323,7 @@ test('preserves an existing API override and credentials while migrating an olde
   assert.equal(migrated.adminToken, 'existing-secret')
   assert.deepEqual(migrated.spes, [{
     id: 'one', name: 'one', apiBaseUrl: 'https://api.example.com/gateway',
-    swaggerJsonUrl: 'https://docs.example.com/prefix/swagger.json?key=1',
+    swaggerJsonUrl: 'https://docs.example.com/prefix/swagger.json?key=1', swaggerJsonSource: 'url', mode: 'direct', proxyTimeoutMs: 15000, enableTryPanel: true,
   }])
   const content = await readFile(file, 'utf8')
   await new ConfigStore(file).initialize()

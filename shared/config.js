@@ -1,9 +1,11 @@
 export const AGGREGATOR_PATH = '/api/aggregator'
 export const MIN_SIDEBAR_WIDTH = 260
-export const DEFAULT_UI_CONFIG = { isShowLogo: false, logoText: 'Swagger Aggregator', enableTryPanel: false, sidebarMaxWidth: '900px' }
+export const DEFAULT_UI_CONFIG = { isShowLogo: false, logoText: 'Swagger Aggregator', sidebarMaxWidth: '900px' }
 export const DEFAULT_LOG_CONFIG = { logDirectory: './logs', logRetentionDays: 7 }
 export const DEFAULT_PROXY_TIMEOUT_MS = 15000
 export const MAX_PROXY_TIMEOUT_MS = 2147483647
+export const CONFIG_PROPERTY_VERSION = 'v1.0'
+export const DEFAULT_SERVICE_CONFIG = { mode: 'direct', proxyTimeoutMs: DEFAULT_PROXY_TIMEOUT_MS, enableTryPanel: true }
 export const DEFAULT_STYLE_CONFIG = {
   'group-label': { description: '侧边栏中每个 Tag 分组的标题。', color: { dark: '#e5e7eb', light: '#374151' }, 'font-size': '14px' },
   'tag-description': { description: '侧边栏 Tag 标题下方的描述文字。', color: { dark: '#9ca3af', light: '#6b7280' }, 'font-size': '11px' },
@@ -80,11 +82,18 @@ export function normalizeConfig(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new Error('Configuration must be an object')
   }
-  const mode = input.mode ?? 'proxy'
-  if (!['proxy', 'direct'].includes(mode)) throw new Error('mode must be "proxy" or "direct"')
-  const proxyTimeoutMs = input.proxyTimeoutMs === undefined ? DEFAULT_PROXY_TIMEOUT_MS : input.proxyTimeoutMs
-  if (!Number.isSafeInteger(proxyTimeoutMs) || proxyTimeoutMs < 1 || proxyTimeoutMs > MAX_PROXY_TIMEOUT_MS) {
+  if (Object.hasOwn(input, 'mode') && !['proxy', 'direct'].includes(input.mode)) throw new Error('mode must be "proxy" or "direct"')
+  if (Object.hasOwn(input, 'proxyTimeoutMs') && (!Number.isSafeInteger(input.proxyTimeoutMs) || input.proxyTimeoutMs < 1 || input.proxyTimeoutMs > MAX_PROXY_TIMEOUT_MS)) {
     throw new Error(`proxyTimeoutMs must be an integer between 1 and ${MAX_PROXY_TIMEOUT_MS}`)
+  }
+  if (Object.hasOwn(input, 'enableTryPanel') && typeof input.enableTryPanel !== 'boolean') throw new Error('enableTryPanel must be a boolean')
+  const configPropertyVersion = Object.hasOwn(input, 'configPropertyVersion') ? input.configPropertyVersion : CONFIG_PROPERTY_VERSION
+  if (configPropertyVersion !== CONFIG_PROPERTY_VERSION) throw new Error(`Unsupported configPropertyVersion: ${configPropertyVersion}`)
+  const allowLogin = input.allowLogin === undefined ? true : input.allowLogin
+  if (typeof allowLogin !== 'boolean') throw new Error('allowLogin must be a boolean')
+  const lastSavedAt = input.lastSavedAt
+  if (lastSavedAt !== undefined && (typeof lastSavedAt !== 'string' || !Number.isFinite(Date.parse(lastSavedAt)))) {
+    throw new Error('lastSavedAt must be a valid date-time string')
   }
   const isShowLogo = input.isShowLogo ?? DEFAULT_UI_CONFIG.isShowLogo
   if (typeof isShowLogo !== 'boolean') throw new Error('isShowLogo must be a boolean')
@@ -92,8 +101,6 @@ export function normalizeConfig(input) {
   if (typeof logoText !== 'string' || !logoText.trim() || logoText.trim().length > 100 || /[\r\n]/.test(logoText)) {
     throw new Error('logoText must be a non-empty single-line string of up to 100 characters')
   }
-  const enableTryPanel = input.enableTryPanel === undefined ? DEFAULT_UI_CONFIG.enableTryPanel : input.enableTryPanel
-  if (typeof enableTryPanel !== 'boolean') throw new Error('enableTryPanel must be a boolean')
   const width = input.sidebarMaxWidth ?? DEFAULT_UI_CONFIG.sidebarMaxWidth
   const widthInPixels = typeof width === 'string' && /^\d+px$/.test(width.trim())
     ? Number(width.trim().slice(0, -2)) : width
@@ -119,13 +126,45 @@ export function normalizeConfig(input) {
     }
     if (ids.has(id)) throw new Error(`Duplicate service id: ${id}`)
     ids.add(id)
-    const base = httpUrl(entry.apiBaseUrl, `${id}.apiBaseUrl`)
-    if (base.search) throw new Error(`${id}.apiBaseUrl must not contain a query`)
-    const apiBaseUrl = base.href.replace(/\/+$/, '')
-    const swaggerJsonUrl = httpUrl(entry.swaggerJsonUrl, `${id}.swaggerJsonUrl`).href
+    const baseValue = typeof entry.apiBaseUrl === 'string' ? entry.apiBaseUrl.trim() : ''
+    let apiBaseUrl = ''
+    if (baseValue) {
+      const base = httpUrl(baseValue, `${id}.apiBaseUrl`)
+      if (base.search) throw new Error(`${id}.apiBaseUrl must not contain a query`)
+      apiBaseUrl = base.href.replace(/\/+$/, '')
+    } else if (entry.apiBaseUrl != null && typeof entry.apiBaseUrl !== 'string') {
+      throw new Error(`${id}.apiBaseUrl must be a string`)
+    }
+    const swaggerJsonFile = entry.swaggerJsonFile === true
+    const swaggerJsonUrl = typeof entry.swaggerJsonUrl === 'string' && entry.swaggerJsonUrl.trim()
+      ? httpUrl(entry.swaggerJsonUrl.trim(), `${id}.swaggerJsonUrl`).href : ''
+    const fileId = entry.swaggerJsonFileId
+    const currentFileId = typeof fileId === 'string' && fileId.startsWith(`${id}_`) && /_\d{13}$/.test(fileId)
+    const legacyFileId = typeof fileId === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(fileId)
+    if (swaggerJsonFile && (typeof fileId !== 'string' || fileId.length > 255
+      || (!currentFileId && !legacyFileId) || /[\\/\r\n]/.test(fileId))) {
+      throw new Error(`${id}.swaggerJsonFileId must identify an uploaded file as <serviceId>_<fileName>_<timestamp>`)
+    }
+    const swaggerJsonSource = entry.swaggerJsonSource ?? (swaggerJsonFile ? 'file' : 'url')
+    if (!['url', 'file'].includes(swaggerJsonSource)) throw new Error(`${id}.swaggerJsonSource must be "url" or "file"`)
+    if (swaggerJsonSource === 'url' && !swaggerJsonUrl) throw new Error(`${id} requires a Swagger JSON URL when swaggerJsonSource is "url"`)
+    if (swaggerJsonSource === 'file' && !swaggerJsonFile) throw new Error(`${id} requires an uploaded Swagger JSON file when swaggerJsonSource is "file"`)
+    const mode = Object.hasOwn(input, 'mode') ? input.mode : Object.hasOwn(entry, 'mode') ? entry.mode : DEFAULT_SERVICE_CONFIG.mode
+    if (!['proxy', 'direct'].includes(mode)) throw new Error(`${id}.mode must be "proxy" or "direct"`)
+    const proxyTimeoutMs = Object.hasOwn(input, 'proxyTimeoutMs') ? input.proxyTimeoutMs : Object.hasOwn(entry, 'proxyTimeoutMs') ? entry.proxyTimeoutMs : DEFAULT_SERVICE_CONFIG.proxyTimeoutMs
+    if (!Number.isSafeInteger(proxyTimeoutMs) || proxyTimeoutMs < 1 || proxyTimeoutMs > MAX_PROXY_TIMEOUT_MS) {
+      throw new Error(`${id}.proxyTimeoutMs must be an integer between 1 and ${MAX_PROXY_TIMEOUT_MS}`)
+    }
+    const requestedTryPanel = Object.hasOwn(input, 'enableTryPanel') ? input.enableTryPanel : Object.hasOwn(entry, 'enableTryPanel') ? entry.enableTryPanel : DEFAULT_SERVICE_CONFIG.enableTryPanel
+    if (typeof requestedTryPanel !== 'boolean') throw new Error(`${id}.enableTryPanel must be a boolean`)
+    const enableTryPanel = Boolean(apiBaseUrl) && requestedTryPanel
+    const fileName = entry.swaggerJsonFileName
+    if (fileName !== undefined && (typeof fileName !== 'string' || fileName.length > 255 || /[\\/\r\n]/.test(fileName))) {
+      throw new Error(`${id}.swaggerJsonFileName must be a file name without path separators or line breaks`)
+    }
     const name = typeof entry.name === 'string' && entry.name.trim() ? entry.name.trim() : id
-    return { id, name, apiBaseUrl, swaggerJsonUrl }
+    return { id, name, apiBaseUrl, swaggerJsonUrl, swaggerJsonSource, ...(swaggerJsonFile ? { swaggerJsonFile: true, swaggerJsonFileId: entry.swaggerJsonFileId, ...(fileName ? { swaggerJsonFileName: fileName } : {}) } : {}), mode, proxyTimeoutMs, enableTryPanel }
   })
   const styles = normalizeStyles(input.styles)
-  return { mode, proxyTimeoutMs, isShowLogo, logoText: logoText.trim(), enableTryPanel, sidebarMaxWidth: `${widthInPixels}px`, logDirectory: logDirectory.trim(), logRetentionDays, styles, spes }
+  return { configPropertyVersion, allowLogin, ...(lastSavedAt ? { lastSavedAt } : {}), isShowLogo, logoText: logoText.trim(), sidebarMaxWidth: `${widthInPixels}px`, logDirectory: logDirectory.trim(), logRetentionDays, styles, spes }
 }

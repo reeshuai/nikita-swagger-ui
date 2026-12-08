@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { PanelLeft, ChevronLeft, ChevronRight, PanelRightClose, PanelRightOpen, RefreshCw, Network, Radio, LoaderCircle, Lock, Sun, Moon, Settings, Download } from 'lucide-react'
+import { PanelLeft, ChevronLeft, ChevronRight, PanelRightClose, PanelRightOpen, RefreshCw, Network, Radio, LoaderCircle, Lock, Sun, Moon, Settings, Download, GripVertical } from 'lucide-react'
 import { AGGREGATOR_PATH, DEFAULT_UI_CONFIG, MIN_SIDEBAR_WIDTH, normalizeConfig } from '../../shared/config.js'
 import { clearAppCache, documentUrl, parseEndpoints, readStorage, writeStorage } from './utils/aggregator'
 import { normalizeDocument } from './utils/document'
@@ -37,12 +37,13 @@ function App() {
   const sidebarMaxWidth = Number.parseInt(config?.sidebarMaxWidth ?? DEFAULT_UI_CONFIG.sidebarMaxWidth, 10)
   const effectiveSidebarWidth = Math.max(MIN_SIDEBAR_WIDTH, Math.min(sidebarMaxWidth, sidebarWidth))
   const spec = config?.spes.find(item => item.id === selectedId) || config?.spes[0] || null
-  const mode = config?.mode || 'proxy'
-  const enableTryPanel = config?.enableTryPanel === true
+  const mode = spec?.mode || 'direct'
+  const enableTryPanel = spec?.enableTryPanel === true && Boolean(spec?.apiBaseUrl)
   const source = spec?.swaggerJsonUrl || ''
-  const scope = spec ? `${spec.id}:${source}` : ''
+  const scope = spec ? `${spec.id}:${spec.swaggerJsonSource === 'file' ? `file:${spec.swaggerJsonFileId || 'uploaded'}` : source}` : ''
   const authToken = tokens[scope] || ''
   const documentKey = `${scope}:${mode}:${documentRevision}:${authToken}`
+  const documentLabel = spec?.swaggerJsonSource === 'file' ? `本地文件：${spec.swaggerJsonFileName || 'Swagger JSON'}` : source || '服务文档聚合'
   const activeDocument = documentState.key === documentKey ? documentState : { data: null, error: null, loading: true }
   const apiData = activeDocument.data
   const endpoints = useMemo(() => parseEndpoints(apiData), [apiData])
@@ -159,10 +160,16 @@ function App() {
           {sidebarCollapsed ? <ChevronRight size={14} aria-hidden="true" /> : <ChevronLeft size={14} aria-hidden="true" />}
         </button>
       </div>
-      <div className="resize-handle" onMouseDown={event => {
+      <div className="resize-handle" role="separator" aria-orientation="vertical" aria-label="拖动调整侧边栏宽度" title="左右拖动调整侧边栏宽度" tabIndex={0}
+        aria-valuenow={effectiveSidebarWidth} aria-valuemin={MIN_SIDEBAR_WIDTH} aria-valuemax={sidebarMaxWidth}
+        onKeyDown={event => {
+          if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return
+          event.preventDefault()
+          setSidebarWidth(value => Math.max(MIN_SIDEBAR_WIDTH, Math.min(sidebarMaxWidth, value + (event.key === 'ArrowRight' ? 20 : -20))))
+        }} onMouseDown={event => {
         drag.current = { x: event.clientX, width: effectiveSidebarWidth }
         setIsDragging(true)
-      }} />
+      }}><GripVertical size={14} strokeWidth={2} aria-hidden="true" /></div>
       <div className="workspace">
         <header className="workspace-header">
           <button className="icon-button mobile-navigation" title="服务与接口" aria-label="服务与接口" onClick={() => setSidebarOpen(true)}><PanelLeft size={18} /></button>
@@ -173,9 +180,12 @@ function App() {
                   <CopyButton key={spec.apiBaseUrl} text={spec.apiBaseUrl} label="复制接口请求地址" />
                   <span className="request-server">{spec.apiBaseUrl}</span>
                 </span>}
-                <span className="workspace-service-address" title={source ? `Swagger JSON 地址：${source}` : '服务文档聚合'} aria-label="Swagger JSON 地址">
-                  {source && <CopyButton key={source} text={source} label="复制 Swagger JSON 地址" />}
-                  <span className="workspace-service-url">{source || '服务文档聚合'}</span>
+                <span className="workspace-service-address" title={spec?.swaggerJsonSource === 'file' ? documentLabel : source ? `Swagger JSON 地址：${source}` : documentLabel} aria-label="Swagger JSON 地址">
+                  {spec?.swaggerJsonSource === 'file'
+                    ? <a className="workspace-service-file-download" href={`${documentUrl(spec, mode)}&download=1`}
+                      download={spec.swaggerJsonFileName || 'swagger.json'} aria-label="下载 Swagger JSON 文件" title="下载 Swagger JSON 文件"><Download size={12} aria-hidden="true" /></a>
+                    : source && <CopyButton key={source} text={source} label="复制 Swagger JSON 地址" />}
+                  <span className="workspace-service-url">{documentLabel}</span>
                 </span>
               </div>
             </div>

@@ -32,7 +32,7 @@ Node.js 会在同一个端口提供前端、管理 API 和上游代理服务。
 
 ## 配置
 
-默认配置文件为 `data/swagger-config.json`。文件不存在时，服务会创建包含示例服务的配置，并生成随机管理账号和口令。启动时会为缺少账号的旧配置补充账号，为缺少 `proxyTimeoutMs` 的配置写入默认值 `15000`，将旧服务的 `baseUrl` 迁移为 `apiBaseUrl`，并将原 `baseUrl + swaggerJsonPath` 拼接为完整的 `swaggerJsonUrl`；已有 `apiBaseUrl` 覆盖地址会保留。其余受支持的配置和登录凭据保持不变。符合条件时，首次启动会将项目根目录中的旧版 `swagger-config.json` 复制到 `data/`。
+默认配置文件为 `data/swagger-config.json`。文件不存在时，服务会创建包含示例服务的配置，并生成随机管理账号和口令。启动时会把旧配置中的全局连接模式、代理超时和测试面板设置迁移到各服务；旧服务的 `baseUrl` 会迁移为 `apiBaseUrl`，旧的 `baseUrl + swaggerJsonPath` 会拼接为完整的 `swaggerJsonUrl`。符合条件时，首次启动会将项目根目录中的旧版 `swagger-config.json` 复制到 `data/`。
 
 可以通过 `SWAGGER_CONFIG` 指定其他配置文件：
 
@@ -45,11 +45,11 @@ npm start
 
 ```json
 {
-  "mode": "proxy",
-  "proxyTimeoutMs": 15000,
+  "configPropertyVersion": "v1.0",
+  "allowLogin": true,
+  "lastSavedAt": "2026-12-08T02:06:08.499Z",
   "isShowLogo": false,
   "logoText": "Swagger Aggregator",
-  "enableTryPanel": false,
   "sidebarMaxWidth": "900px",
   "logDirectory": "./logs",
   "logRetentionDays": 7,
@@ -60,20 +60,26 @@ npm start
       "id": "orders",
       "name": "订单 API",
       "apiBaseUrl": "https://api.example.com/gateway",
-      "swaggerJsonUrl": "https://docs.example.com/swagger/v1/swagger.json"
+      "swaggerJsonUrl": "https://docs.example.com/swagger/v1/swagger.json",
+      "mode": "direct",
+      "proxyTimeoutMs": 15000,
+      "enableTryPanel": true
     }
   ]
 }
 ```
 
-- `mode`：连接模式，可选 `proxy` 或 `direct`，默认 `proxy`。
-- `proxyTimeoutMs`：上游代理请求的总超时时间，单位毫秒，支持 `1` 到 `2147483647` 的整数，默认 `15000`。对代理模式下的文档读取和接口请求均生效；修改配置文件或在管理页保存后，下次请求立即使用新值，无需重启。
-- `spes`：服务列表，也接受 `specs` 作为别名。每个服务需要唯一的 `id`、显示名称 `name`、`apiBaseUrl` 和 `swaggerJsonUrl`。
-- `apiBaseUrl`：发送接口调试请求的绝对 HTTP(S) 服务器地址，可包含路径前缀。例如 `https://api.example.com/gateway` 调试 `/orders` 时会请求 `/gateway/orders`。不允许查询参数、账号密码或片段。OpenAPI 的 `servers` 和 Swagger 2.0 的 host/basePath 均不会覆盖此配置。
-- `swaggerJsonUrl`：访问 Swagger / OpenAPI JSON 文档的完整 HTTP(S) 地址，可带查询参数，也可与 `apiBaseUrl` 使用不同的服务器或路径。文档读取直接使用此地址，不再拼接其他地址；不允许账号密码或片段。
+- `spes`：服务列表，也接受 `specs` 作为别名。每个服务需要唯一的 `id`、显示名称 `name`，并填写 `swaggerJsonUrl` 或上传 Swagger JSON 文件。
+- `configPropertyVersion`：配置结构版本。当前为 `v1.0`；服务启动时会将未标版本的旧配置通过版本迁移升级，未来结构变化会按版本逐步迁移。
+- `allowLogin`：是否允许管理页登录，默认 `true`。设为 `false` 后，管理配置读取、保存和 Swagger 文件上传都会被拒绝；需要手动修改配置文件再重新启用。
+- `lastSavedAt`：配置文件最近一次保存时间，由服务自动写入 ISO 8601 时间戳，不需要手动维护。
+- `apiBaseUrl`：发送接口调试请求的绝对 HTTP(S) 服务器地址，可包含路径前缀，也可留空。留空时该服务的测试面板不可启用，后端也会拒绝代理请求。OpenAPI 的 `servers` 和 Swagger 2.0 的 host/basePath 均不会覆盖此配置。
+- `swaggerJsonUrl`：远程 Swagger / OpenAPI JSON 文档的完整 HTTP(S) 地址，可带查询参数，也可与 `apiBaseUrl` 使用不同的服务器或路径。管理页可在 URL 和文件来源间单选切换，但会保留另一来源内容；上传文件保存在配置文件旁的 `swagger-json/` 目录，配置使用 `swaggerJsonSource` 指定当前来源，并保留 `swaggerJsonFileId` 和 `swaggerJsonFileName`。成功保存配置后，会自动删除不再被服务引用的旧上传文件。
+- `mode`：每个服务的连接模式，可选 `proxy` 或 `direct`，默认 `direct`。
+- `proxyTimeoutMs`：该服务的代理请求超时时间，单位毫秒，支持 `1` 到 `2147483647` 的整数，默认 `15000`，用于代理模式的文档读取和接口请求。
+- `enableTryPanel`：是否启用该服务的测试面板，默认 `true`；接口请求地址为空时强制为 `false`。关闭后后端拒绝该服务所有 `/api/aggregator/specs/:id/request` 请求。
 - `isShowLogo`：是否显示文档侧栏中的 Logo 行，默认 `false`。
 - `logoText`：文档侧栏、管理页顶部的 Logo 文字，以及两个页面的浏览器标签页标题；隐藏 Logo 时也会应用标签页标题。默认 `"Swagger Aggregator"`，可在 `/admin` 的“界面设置”中修改。支持 1 到 100 个字符，不允许空白内容或换行。
-- `enableTryPanel`：是否启用接口测试面板，默认 `false`，旧配置未填写时也视为关闭。可在 `/admin` 的“界面设置”中开启。关闭后隐藏测试面板及其展开／收起按钮，后端拒绝所有 `/api/aggregator/specs/:id/request` 调试代理请求并返回 `403`，文档读取不受影响。开启后，页面上的收起操作只影响布局，不会禁用代理；保存配置后立即生效，无需重启。
 - `sidebarMaxWidth`：可拖动侧栏的最大宽度，默认 `"900px"`，最小为 `260px`。
 - `styles`：导航标签、路径、摘要、Tag、参数和响应等界面文字样式。颜色支持单个 CSS 色值，也支持分别设置 `dark` 和 `light` 主题颜色。管理页提供颜色选择器、字号设置和恢复默认值操作。
 - `logDirectory`：日志目录；相对路径以配置文件所在目录为基准，默认 `./logs`。
@@ -88,7 +94,7 @@ npm start
 - `proxy`：由 Node.js 服务获取 API 文档并转发调试请求。运行 Node.js 的主机或容器必须能够访问上游服务。
 - `direct`：由用户浏览器直接访问上游服务；上游地址必须能从浏览器访问，并允许跨域请求。
 
-两种模式均通过 `swaggerJsonUrl` 读取文档、通过 `apiBaseUrl` 发送接口调试请求。Swagger 2.0 文档会升级为 OpenAPI 3.0。代理模式的接口请求只允许访问该服务 `apiBaseUrl` 所在的源站；文档服务器仅通过配置的文档地址读取。
+两种模式均通过配置的文档来源读取文档（远程地址或已上传的本地文件），通过 `apiBaseUrl` 发送接口调试请求。Swagger 2.0 文档会升级为 OpenAPI 3.0。代理模式的接口请求只允许访问该服务 `apiBaseUrl` 所在的源站；远程文档服务器仅通过配置的文档地址读取。
 
 代理模式的 GET/HEAD 接口响应保留上游缓存策略和 `ETag` 等校验头，浏览器可自动携带 `If-None-Match` 校验缓存，并在上游返回 `304` 后复用响应正文。缓存按 Authorization 区分。配置接口、文档读取及接口写入请求仍使用 `no-store`。
 

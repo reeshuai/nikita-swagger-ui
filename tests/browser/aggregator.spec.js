@@ -315,6 +315,67 @@ test('switches Swagger 2/3 sources and isolates parameters, headers and tokens',
   expect(errors).toEqual([])
 })
 
+test('workspace action controls the test panel without adding a divider toggle', async ({ page }) => {
+  await page.goto('/')
+  const tryPanel = page.locator('.try-panel')
+  const workspaceToggle = page.locator('.workspace-service').getByRole('button', { name: '收起测试面板', exact: true })
+  await expect(page.locator('.try-panel-split-toggle')).toHaveCount(0)
+  await workspaceToggle.click()
+  await expect(tryPanel).toBeHidden()
+  const expandToggle = page.locator('.workspace-service').getByRole('button', { name: '展开测试面板', exact: true })
+  await expect(expandToggle).toHaveAttribute('aria-expanded', 'false')
+  await expandToggle.click()
+  await expect(tryPanel).toBeVisible()
+  await expect(page.locator('.workspace-service').getByRole('button', { name: '收起测试面板', exact: true })).toHaveAttribute('aria-expanded', 'true')
+})
+
+test('response display height can be resized and is restored from local storage', async ({ page }) => {
+  await page.route(/\/api\/aggregator\/specs\/visa-api\/request/, route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify(Object.fromEntries(Array.from({ length: 15 }, (_, index) => [`field${index}`, `value${index}`]))),
+  }))
+  await page.goto('/')
+  const box = page.locator('.response-display-box')
+  await page.getByRole('button', { name: 'send request', exact: true }).click()
+  await expect(page.locator('.response-display .status-badge')).toContainText('200')
+  await expect.poll(() => box.evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1)
+  const initial = await box.boundingBox()
+  await page.mouse.move(initial.x + initial.width - 4, initial.y + initial.height - 4)
+  await page.mouse.down()
+  await page.mouse.move(initial.x + initial.width - 4, initial.y + initial.height + 76, { steps: 8 })
+  await page.mouse.up()
+  const height = await box.evaluate(element => Math.round(element.getBoundingClientRect().height))
+  expect(height).toBeGreaterThan(initial.height + 60)
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aggregator.responseDisplayHeight')))).toBe(height)
+  await page.reload()
+  await expect.poll(() => page.locator('.response-display-box').evaluate(element => Math.round(element.getBoundingClientRect().height))).toBe(height)
+})
+
+test('expanded response viewer fills the viewport and shows the complete truncated response', async ({ page }) => {
+  const finalMarker = 'FINAL_RESPONSE_ITEM_MARKER'
+  await page.route(/\/api\/aggregator\/specs\/visa-api\/request/, route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ payload: 'x'.repeat(36000), final: finalMarker }),
+  }))
+  await page.goto('/')
+  await page.getByRole('button', { name: 'send request', exact: true }).click()
+  await expect(page.locator('.response-preview-notice')).toContainText('仅预览部分响应')
+  await expect(page.locator('.response-display-box code')).not.toContainText(finalMarker)
+  await page.getByRole('button', { name: '展开完整响应', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '完整响应内容' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.locator('.response-display-box code')).toContainText(finalMarker)
+  const bounds = await dialog.boundingBox()
+  expect(bounds.x).toBe(0)
+  expect(bounds.y).toBe(0)
+  expect(bounds.width).toBe(await page.evaluate(() => innerWidth))
+  expect(bounds.height).toBe(await page.evaluate(() => innerHeight))
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+})
+
 test('proxy API requests reuse ETags and cached bodies while isolating tokens and URLs', async ({ page, request }) => {
   const observations = async () => (await (await request.get(`${baseline.spes[0].apiBaseUrl}/__cache-requests`)).json())
   const initial = (await observations()).length
@@ -417,15 +478,15 @@ test('admin anchors track scrolling and style headings stay visible across theme
   await page.goto('/admin')
   await expect(page.getByLabel('服务 ID 1', { exact: true })).toHaveValue('visa-api')
   const nav = page.getByRole('navigation', { name: '配置导航' })
-  await expect(nav.getByRole('link')).toHaveCount(5)
+  await expect(nav.getByRole('link')).toHaveCount(4)
   for (const theme of ['light', 'dark']) {
     if (theme === 'dark') await page.getByRole('button', { name: '切换主题', exact: true }).click()
     for (const width of [1440, 1024, 390, 320]) {
       await page.setViewportSize({ width, height: 640 })
       await page.evaluate(() => window.scrollTo(0, 0))
-      await expect(nav.getByRole('link', { name: '连接模式', exact: true })).toHaveAttribute('aria-current', 'location')
+      await expect(nav.getByRole('link', { name: '界面设置', exact: true })).toHaveAttribute('aria-current', 'location')
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy()
-      const fonts = await page.locator('.admin-connection-options label, .admin-appearance-options label').evaluateAll(
+      const fonts = await page.locator('.admin-appearance-options label').evaluateAll(
         labels => [...new Set(labels.map(label => getComputedStyle(label).fontSize))],
       )
       expect(fonts).toEqual(['13px'])
@@ -458,12 +519,11 @@ test('admin saves change the open workspace immediately and direct mode reaches 
     admin.getByLabel('服务 ID 1', { exact: true }),
     admin.getByLabel('显示名称 1', { exact: true }),
     admin.getByLabel('接口请求地址 1', { exact: true }),
-    admin.getByLabel('Swagger JSON 地址 1', { exact: true }),
   ]
   const fieldBoxes = await Promise.all(serviceFields.map(field => field.boundingBox()))
   expect(fieldBoxes.every(box => Math.abs(box.y - fieldBoxes[0].y) < 2)).toBeTruthy()
   await admin.getByLabel('显示名称 1', { exact: true }).fill('Updated visa service')
-  await admin.getByRole('radio', { name: '直连模式 direct' }).check()
+  await admin.locator('.admin-service-row').first().getByRole('radio', { name: '直连模式' }).check()
   await admin.getByRole('button', { name: '保存配置' }).click()
   await expect(admin.getByRole('status')).toHaveText('配置已保存并生效')
   await expect(page.locator('.service-select-trigger')).toHaveText('Updated visa service')
@@ -511,7 +571,7 @@ test('admin reorders complete services and persists their order in JSON and afte
 })
 
 test('admin test panel switch controls visibility and proxy access without changing collapse preference', async ({ page, context, request }) => {
-  const disabled = await request.put('/api/aggregator/config', { data: { ...baseline, enableTryPanel: false } })
+  const disabled = await request.put('/api/aggregator/config', { data: { ...baseline, spes: baseline.spes.map((service, index) => index === 0 ? { ...service, enableTryPanel: false } : service) } })
   expect(disabled.ok()).toBeTruthy()
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
@@ -521,7 +581,7 @@ test('admin test panel switch controls visibility and proxy access without chang
   expect((await request.get(proxyUrl)).status()).toBe(403)
   const admin = await context.newPage()
   await admin.goto('/admin')
-  const toggle = admin.getByRole('checkbox', { name: '启用测试面板', exact: true })
+  const toggle = admin.getByRole('checkbox', { name: '启用测试面板 1', exact: true })
   await expect(toggle).not.toBeChecked()
   await toggle.check()
   await admin.getByRole('button', { name: '保存配置' }).click()
@@ -532,7 +592,7 @@ test('admin test panel switch controls visibility and proxy access without chang
   expect((await request.get(proxyUrl)).status()).toBe(200)
 
   for (const mode of ['proxy', 'direct']) {
-    await admin.getByRole('radio', { name: mode === 'proxy' ? '代理模式 proxy' : '直连模式 direct' }).check()
+    await admin.locator('.admin-service-row').first().getByRole('radio', { name: mode === 'proxy' ? '代理模式' : '直连模式' }).check()
     await toggle.uncheck()
     await admin.getByRole('button', { name: '保存配置' }).click()
     await expect(admin.getByRole('status')).toHaveText('配置已保存并生效')
@@ -563,7 +623,7 @@ test('admin JSON validation and optimistic concurrency protect the saved configu
   await other.goto('/admin')
   await expect(other.getByLabel('服务 ID 1', { exact: true })).toHaveValue('visa-api')
   await page.getByRole('tab', { name: 'JSON', exact: true }).click()
-  await page.getByLabel('JSON 配置').fill('{"mode":"invalid","spes":[]}')
+  await page.getByLabel('JSON 配置').fill(JSON.stringify({ spes: [{ ...baseline.spes[0], mode: 'invalid' }] }))
   await page.getByRole('button', { name: '保存配置' }).click()
   await expect(page.getByRole('alert')).toContainText('配置校验失败')
   await page.getByLabel('JSON 配置').fill(JSON.stringify({ mode: 'proxy', spes: [] }, null, 2))
@@ -599,7 +659,7 @@ test('admin edits independent API and complete Swagger URLs in proxy and direct 
   await page.getByRole('button', { name: 'send request', exact: true }).click()
   await expect(page.locator('.response-display')).toContainText('/gateway/items/prefix-id')
   const direct = page.waitForRequest(swaggerJsonUrl)
-  await admin.getByRole('radio', { name: '直连模式 direct' }).check()
+  await admin.locator('.admin-service-row').first().getByRole('radio', { name: '直连模式' }).check()
   await admin.getByRole('button', { name: '保存配置' }).click()
   await direct
   await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
@@ -635,6 +695,11 @@ test('logo visibility and sidebar drag limits follow live configuration and save
   await page.evaluate(() => localStorage.setItem('aggregator.sidebarWidth', '1200'))
   await page.reload()
   await expect(page.locator('.sidebar')).toHaveCSS('width', '900px')
+  const resizeHandle = page.getByRole('separator', { name: '拖动调整侧边栏宽度', exact: true })
+  await expect(resizeHandle.locator('svg')).toBeVisible()
+  await resizeHandle.focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect(page.locator('.sidebar')).toHaveCSS('width', '880px')
   await dragTo(1100)
   await expect(page.locator('.sidebar')).toHaveCSS('width', '900px')
   const admin = await context.newPage()
@@ -754,9 +819,51 @@ test('admin updates the log directory and retention period', async ({ page }) =>
   await expect(page.getByLabel('日志保留天数')).toHaveValue('14')
 })
 
-test('admin edits and persists proxy timeout in the form and JSON views', async ({ page }) => {
+test('admin service cards can be collapsed individually and all together', async ({ page }) => {
   await page.goto('/admin')
-  const timeout = page.getByLabel('代理超时（毫秒）', { exact: true })
+  const services = page.locator('.admin-service-row')
+  await expect(services.first().locator('.admin-service-card-fields')).toBeVisible()
+  await page.getByRole('button', { name: '全部收起服务卡片', exact: true }).click()
+  await expect(services.first().locator('.admin-service-card-fields')).toBeHidden()
+  await expect(services.last().locator('.admin-service-card-fields')).toBeHidden()
+  await page.getByRole('button', { name: '全部展开服务卡片', exact: true }).click()
+  await expect(services.first().locator('.admin-service-card-fields')).toBeVisible()
+  await page.getByRole('button', { name: '折叠服务卡片 1', exact: true }).click()
+  await expect(services.first().locator('.admin-service-card-fields')).toBeHidden()
+  await expect(services.nth(1).locator('.admin-service-card-fields')).toBeVisible()
+  await page.getByRole('button', { name: '展开服务卡片 1', exact: true }).click()
+  await expect(services.first().locator('.admin-service-card-fields')).toBeVisible()
+})
+
+test('admin warns before disabling login and protects the configuration version in JSON', async ({ page }) => {
+  await page.goto('/admin')
+  await page.getByLabel('允许管理页登录', { exact: true }).uncheck()
+  const warning = page.getByRole('alert')
+  await expect(warning).toContainText('保存后管理登录将立即关闭')
+  const warningWidth = await warning.evaluate(element => element.getBoundingClientRect().width)
+  const optionsWidth = await page.locator('.admin-appearance-options').evaluate(element => element.getBoundingClientRect().width)
+  expect(warningWidth).toBeGreaterThan(optionsWidth - 2)
+  let confirmation = ''
+  page.once('dialog', async dialog => {
+    confirmation = dialog.message()
+    await dialog.dismiss()
+  })
+  await page.getByRole('button', { name: '保存配置', exact: true }).click()
+  await expect.poll(() => confirmation).toContain('手动编辑配置文件')
+  await expect(page.getByRole('heading', { name: '配置管理' })).toBeVisible()
+
+  await page.getByRole('tab', { name: 'JSON', exact: true }).click()
+  const jsonEditor = page.getByLabel('JSON 配置', { exact: true })
+  const config = JSON.parse(await jsonEditor.inputValue())
+  config.configPropertyVersion = 'v9.9'
+  await jsonEditor.fill(JSON.stringify(config, null, 2))
+  await page.getByRole('button', { name: '保存配置', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('configPropertyVersion 由程序管理')
+})
+
+test('admin edits and persists per-service proxy timeout in the form and JSON views', async ({ page }) => {
+  await page.goto('/admin')
+  const timeout = page.getByLabel('代理超时（毫秒） 1', { exact: true })
   await expect(timeout).toHaveValue('15000')
   await timeout.fill('32000')
   await page.getByRole('button', { name: '保存配置' }).click()
@@ -766,12 +873,77 @@ test('admin edits and persists proxy timeout in the form and JSON views', async 
   await page.getByRole('tab', { name: 'JSON', exact: true }).click()
   const json = page.getByLabel('JSON 配置')
   const config = JSON.parse(await json.inputValue())
-  expect(config.proxyTimeoutMs).toBe(32000)
-  await json.fill(JSON.stringify({ ...config, proxyTimeoutMs: 0 }))
+  expect(config.spes[0].proxyTimeoutMs).toBe(32000)
+  await json.fill(JSON.stringify({ ...config, spes: config.spes.map((service, index) => index === 0 ? { ...service, proxyTimeoutMs: 0 } : service) }))
   await page.getByRole('button', { name: '保存配置' }).click()
   await expect(page.getByRole('alert')).toContainText('proxyTimeoutMs')
   await page.reload()
   await expect(timeout).toHaveValue('32000')
+})
+
+test('service settings default to direct with testing enabled, and empty API address forces testing off', async ({ page, request }) => {
+  const configured = await request.put('/api/aggregator/config', {
+    data: { ...baseline, spes: baseline.spes.map((service, index) => index === 0 ? { ...service, mode: 'direct', enableTryPanel: true } : service) },
+  })
+  expect(configured.ok()).toBeTruthy()
+  await page.goto('/admin')
+  const first = page.locator('.admin-service-row').first()
+  await expect(first.getByRole('radio', { name: '直连模式' })).toBeChecked()
+  await expect(first.getByLabel('代理超时（毫秒） 1', { exact: true })).toHaveValue('15000')
+  await expect(first.getByLabel('启用测试面板 1', { exact: true })).toBeChecked()
+  await first.getByLabel('接口请求地址 1', { exact: true }).fill('')
+  await expect(first.getByLabel('启用测试面板 1', { exact: true })).not.toBeChecked()
+  await expect(first.getByLabel('启用测试面板 1', { exact: true })).toBeDisabled()
+  await page.getByRole('button', { name: '保存配置' }).click()
+  await expect(page.getByRole('status')).toHaveText('配置已保存并生效')
+  const config = await (await page.request.get('/api/aggregator/config')).json()
+  expect(config.spes[0]).toMatchObject({ apiBaseUrl: '', enableTryPanel: false, mode: 'direct', proxyTimeoutMs: 15000 })
+  const url = `/api/aggregator/specs/${config.spes[0].id}/request?url=${encodeURIComponent(`${baseline.spes[0].apiBaseUrl}/blocked`)}`
+  expect((await page.request.get(url)).status()).toBe(403)
+})
+
+test('admin uploads Swagger JSON files and serves them in either connection mode', async ({ page, request }) => {
+  await page.goto('/admin')
+  const service = page.locator('.admin-service-row').first()
+  await service.getByRole('radiogroup', { name: 'Swagger JSON 来源 1', exact: true }).getByRole('radio', { name: '文件', exact: true }).check()
+  await service.getByLabel('上传 Swagger JSON 1', { exact: true }).setInputFiles({
+    name: 'uploaded.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({
+      openapi: '3.0.3', info: { title: 'Uploaded fixture', version: '1' },
+      paths: { '/uploaded': { get: { tags: ['Uploaded'], responses: { 200: { description: 'OK' } } } } },
+    })),
+  })
+  await expect(page.getByRole('status')).toContainText('已上传 uploaded.json')
+  await expect(service.locator('.admin-swagger-current-file')).toContainText('uploaded.json')
+  await expect(service.locator('.admin-swagger-current-file > span')).toHaveCSS('font-weight', '600')
+  const sourceSwitch = service.getByRole('radiogroup', { name: 'Swagger JSON 来源 1', exact: true })
+  await sourceSwitch.getByRole('radio', { name: 'URL', exact: true }).check()
+  await expect(service.getByLabel('Swagger JSON 地址 1', { exact: true })).toHaveValue(baseline.spes[0].swaggerJsonUrl)
+  await sourceSwitch.getByRole('radio', { name: '文件', exact: true }).check()
+  await expect(service.locator('.admin-swagger-current-file')).toContainText('uploaded.json')
+  await page.getByRole('button', { name: '保存配置' }).click()
+  await expect(page.getByRole('status')).toHaveText('配置已保存并生效')
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '/uploaded' })).toBeVisible()
+  await expect(page.locator('.workspace-service-url')).toHaveText('本地文件：uploaded.json')
+  const downloadEvent = page.waitForEvent('download')
+  await page.getByRole('link', { name: '下载 Swagger JSON 文件', exact: true }).click()
+  const download = await downloadEvent
+  expect(download.suggestedFilename()).toBe('uploaded.json')
+  const stream = await download.createReadStream()
+  const chunks = []
+  for await (const chunk of stream) chunks.push(chunk)
+  expect(JSON.parse(Buffer.concat(chunks).toString()).info.title).toBe('Uploaded fixture')
+  const config = await (await request.get('/api/aggregator/config')).json()
+  expect(config.spes[0].swaggerJsonUrl).toBe(baseline.spes[0].swaggerJsonUrl)
+  expect(config.spes[0].swaggerJsonSource).toBe('file')
+  for (const mode of ['proxy', 'direct']) {
+    const serviceConfig = { ...config.spes[0], mode }
+    const saved = await request.put('/api/aggregator/config', { data: { ...config, spes: [serviceConfig, ...config.spes.slice(1)] } })
+    expect(saved.ok()).toBeTruthy()
+    await page.reload()
+    await expect(page.getByRole('heading', { name: '/uploaded' })).toBeVisible()
+  }
 })
 
 test('failed and slow services do not block switching or overwrite a newer document', async ({ page }) => {
@@ -1047,6 +1219,18 @@ test('restores current request defaults, JSON body and cache without changing ot
   await expect(query).toHaveValue('default-query')
   await expect(limit).toHaveValue('0')
   await expect(body).toHaveValue(defaultBody)
+  const bodyWrapper = page.locator('.body-input-wrapper')
+  const initialBodyBox = await bodyWrapper.boundingBox()
+  await page.mouse.move(initialBodyBox.x + initialBodyBox.width - 4, initialBodyBox.y + initialBodyBox.height - 4)
+  await page.mouse.down()
+  await page.mouse.move(initialBodyBox.x + initialBodyBox.width - 4, initialBodyBox.y + initialBodyBox.height + 76, { steps: 8 })
+  await page.mouse.up()
+  const resizedBodyHeight = await bodyWrapper.evaluate(element => Math.round(element.getBoundingClientRect().height))
+  expect(resizedBodyHeight).toBeGreaterThan(initialBodyBox.height + 60)
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aggregator.bodyInputHeight')))).toBe(resizedBodyHeight)
+  await page.reload()
+  await expect(page.getByLabel('JSON request body', { exact: true })).toHaveValue(defaultBody)
+  await expect.poll(() => page.locator('.body-input-wrapper').evaluate(element => Math.round(element.getBoundingClientRect().height))).toBe(resizedBodyHeight)
   const copyCodeButton = page.getByRole('button', { name: '复制代码', exact: true })
   await expect(copyCodeButton).toHaveText('')
   await expect(copyCodeButton).toHaveCSS('width', '20px')
@@ -1322,6 +1506,7 @@ test('admin login protects configuration and keeps credentials out of browser st
   await page.getByLabel('管理口令', { exact: true }).fill('browser-admin-secret')
   await page.getByRole('button', { name: '登录', exact: true }).click()
   await expect(page.getByRole('heading', { name: '配置管理' })).toBeVisible()
+  await expect(page.locator('.admin-saved-time')).toContainText('最近保存：')
   await page.getByLabel('显示名称 1', { exact: true }).fill('Authenticated update')
   await page.getByRole('button', { name: '保存配置' }).click()
   await expect(page.getByRole('status')).toHaveText('配置已保存并生效')
