@@ -8,10 +8,96 @@ import { gzipSync } from 'node:zlib'
 import { createApp } from '../server/app.js'
 import { ConfigStore } from '../server/config-store.js'
 import { normalizeConfig } from '../shared/config.js'
+import { ADMIN_SESSION_COOKIE } from '../server/admin-sessions.js'
 
 function adminHeaders(token, account = 'admin12345') {
   return { Authorization: `Basic ${Buffer.from(`${account}:${token}`, 'utf8').toString('base64')}` }
 }
+
+function loginAdmin(base, headers = {}, password = 'admin-secret') {
+  return fetch(`${base}/api/aggregator/admin/login`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({ account: 'admin12345', password }),
+  })
+}
+
+test('session login authorizes config reads, writes and uploads without forwarding cookies upstream', async t => {
+  const { base, store, target, proxy } = await fixture(t, { adminToken: 'admin-secret' })
+  const failed = await loginAdmin(base, {}, 'incorrect')
+  assert.equal(failed.status, 401)
+  assert.equal(failed.headers.get('set-cookie'), null)
+  const response = await loginAdmin(base)
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), { authenticated: true })
+  const header = response.headers.get('set-cookie')
+  assert.match(header, /HttpOnly/)
+  assert.match(header, /SameSite=Strict/)
+  assert.match(header, /Path=\/api\/aggregator/)
+  assert.match(header, /Max-Age=43200/)
+  assert.doesNotMatch(header, /; Secure/)
+  assert.doesNotMatch(header, /admin-secret|admin12345/)
+  const cookie = header.split(';')[0]
+  const snapshot = await (await fetch(`${base}/api/aggregator/admin/config`, { headers: { Cookie: cookie } })).json()
+  assert.equal(snapshot.requiresAuth, true)
+  assert.equal(Object.hasOwn(snapshot.config, 'adminToken'), false)
+  assert.equal((await fetch(`${base}/api/aggregator/config`, {
+    method: 'PUT', headers: { Cookie: cookie, 'Content-Type': 'application/json', 'If-Match': snapshot.revision },
+    body: JSON.stringify(snapshot.config),
+  })).status, 200)
+  const upload = await fetch(`${base}/api/aggregator/admin/specs/one/swagger-json`, {
+    method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fileName: 'session.json', document: { openapi: '3.0.3', paths: {} } }),
+  })
+  assert.equal(upload.status, 200)
+  const proxied = await (await fetch(proxy(`${target}/session`), { headers: { Cookie: cookie } })).json()
+  assert.equal(proxied.headers.cookie, undefined)
+  assert.equal((await store.get()).adminToken, 'admin-secret')
+  assert.equal((await fetch(`${base}/api/aggregator/admin/config`, { headers: { Cookie: `${ADMIN_SESSION_COOKIE}=forged` } })).status, 401)
+})
+
+test('session rotation and logout revoke copied cookies and set Secure behind an HTTPS proxy', async t => {
+  const { base } = await fixture(t, { adminToken: 'admin-secret' })
+  const cookie = (await loginAdmin(base)).headers.get('set-cookie').split(';')[0]
+  const rotated = await loginAdmin(base, { Cookie: cookie })
+  const nextCookie = rotated.headers.get('set-cookie').split(';')[0]
+  assert.notEqual(nextCookie, cookie)
+  const read = cookie => fetch(`${base}/api/aggregator/admin/config`, { headers: { Cookie: cookie } })
+  assert.equal((await read(cookie)).status, 401)
+  assert.equal((await read(nextCookie)).status, 200)
+  const loggedOut = await fetch(`${base}/api/aggregator/admin/logout`, { method: 'POST', headers: { Cookie: nextCookie } })
+  assert.equal(loggedOut.status, 200)
+  assert.match(loggedOut.headers.get('set-cookie'), /Expires=Thu, 01 Jan 1970/)
+  assert.match(loggedOut.headers.get('set-cookie'), /Path=\/api\/aggregator/)
+  assert.equal((await read(nextCookie)).status, 401)
+  const secure = await loginAdmin(base, { 'X-Forwarded-Proto': 'https' })
+  assert.match(secure.headers.get('set-cookie'), /; Secure/)
+  assert.equal((await fetch(`${base}/api/aggregator/admin/logout`, { method: 'POST' })).status, 200)
+})
+
+test('cookie authentication rejects cross-origin changes and revokes sessions when login is disabled or credentials change', async t => {
+  const { base, store } = await fixture(t, { adminToken: 'admin-secret' })
+  const cookie = (await loginAdmin(base)).headers.get('set-cookie').split(';')[0]
+  const snapshot = (await store.snapshot()).config
+  for (const headers of [{ Origin: 'https://other.example' }, { 'Sec-Fetch-Site': 'cross-site' }]) {
+    assert.equal((await loginAdmin(base, headers)).status, 403)
+    assert.equal((await fetch(`${base}/api/aggregator/admin/logout`, { method: 'POST', headers: { ...headers, Cookie: cookie } })).status, 403)
+    assert.equal((await fetch(`${base}/api/aggregator/config`, {
+      method: 'PUT', headers: { ...headers, Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify(snapshot),
+    })).status, 403)
+  }
+  const read = cookie => fetch(`${base}/api/aggregator/admin/config`, { headers: { Cookie: cookie } })
+  assert.equal((await read(cookie)).status, 200)
+  await store.save({ ...await store.get(), adminToken: 'changed-secret' })
+  assert.equal((await read(cookie)).status, 401)
+  await store.save({ ...await store.get(), adminToken: 'admin-secret' })
+  assert.equal((await read(cookie)).status, 401)
+  const newCookie = (await loginAdmin(base)).headers.get('set-cookie').split(';')[0]
+  await store.save({ ...await store.get(), allowLogin: false })
+  assert.equal((await read(newCookie)).status, 403)
+  assert.equal((await loginAdmin(base)).status, 403)
+  await store.save({ ...await store.get(), allowLogin: true })
+  assert.equal((await read(newCookie)).status, 401)
+})
 
 async function listen(t, server) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -57,7 +143,7 @@ async function fixture(t, { mode = 'proxy', adminToken = '', proxyTimeoutMs = 20
   t.after(() => rm(directory, { recursive: true, force: true }))
   const store = new ConfigStore(path.join(directory, 'config.json'))
   await store.initialize()
-  await store.save({ adminAccount: 'admin12345', adminToken, spes: [{ id: 'one', name: 'One', apiBaseUrl: target, swaggerJsonUrl: `${target}/swagger.json?key=1`, mode, proxyTimeoutMs, enableTryPanel }] })
+  await store.save({ adminAccount: 'admin12345', adminToken, spes: [{ id: 'one', name: 'One', apiBaseUrls: { dev: target }, swaggerJsonUrl: `${target}/swagger.json?key=1`, mode, proxyTimeoutMs, enableTryPanel }] })
   const app = createApp({ store })
   const base = await listen(t, http.createServer(app))
   const proxy = url => `${base}/api/aggregator/specs/one/request?url=${encodeURIComponent(url)}`
@@ -111,7 +197,7 @@ test('proxies Swagger document including its original query and auth header', as
 test('fetches the complete Swagger URL and rejects requests for a stale document URL', async t => {
   const { base, store, target } = await fixture(t)
   const config = await store.get()
-  config.spes[0].apiBaseUrl = `${target}/api`
+  config.spes[0].apiBaseUrls.dev = `${target}/api`
   config.spes[0].swaggerJsonUrl = `${target}/gateway/swagger/v1/swagger.json?key=2`
   await store.save(config)
   const document = `${base}/api/aggregator/specs/one/document`
@@ -194,12 +280,34 @@ test('rejects backend API proxy calls for direct services and services without a
   await store.save(config)
   assert.equal((await fetch(url)).status, 409)
   config.spes[0].mode = 'proxy'
-  config.spes[0].apiBaseUrl = ''
+  config.spes[0].apiBaseUrls.dev = ''
   config.spes[0].enableTryPanel = true
   await store.save(config)
   assert.equal((await fetch(url)).status, 403)
   assert.equal((await store.get()).spes[0].enableTryPanel, false)
   assert.deepEqual(upstreamRequests, [])
+})
+
+test('proxy accepts registered API environment origins and immediately revokes removed ones', async t => {
+  const { base, store, target, proxy } = await fixture(t)
+  const staging = await listen(t, http.createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ environment: 'stg', path: req.url }))
+  }))
+  const config = await store.get()
+  config.apiEnvs = ['stg', 'dev', 'empty']
+  config.spes[0].apiBaseUrls = { stg: `${staging}/gateway`, dev: target, empty: '' }
+  await store.save(config)
+  assert.equal((await fetch(proxy(`${target}/items`))).status, 200)
+  const response = await fetch(proxy(`${staging}/gateway/items`))
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), { environment: 'stg', path: '/gateway/items' })
+  assert.equal((await fetch(proxy('https://unregistered.example.com/items'))).status, 403)
+  config.apiEnvs = ['dev', 'empty']
+  delete config.spes[0].apiBaseUrls.stg
+  await store.save(config)
+  assert.equal((await fetch(proxy(`${staging}/gateway/items`))).status, 403)
+  assert.equal((await fetch(`${base}/api/aggregator/config`)).status, 200)
 })
 
 test('streams JSON body, custom headers, encoded paths and query without changing status', async t => {

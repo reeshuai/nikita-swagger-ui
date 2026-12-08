@@ -4,7 +4,7 @@ import { normalizeDocument } from '../ui/src/utils/document.js'
 import { parseEndpoints, documentUrl, proxyUrl } from '../ui/src/utils/aggregator.js'
 import { buildRequestUrl, buildRequestHeaders, formEntries } from '../ui/src/utils/request.js'
 
-const spec = { id: 'one', apiBaseUrl: 'https://api.example.com', swaggerJsonUrl: 'https://docs.example.com/swagger/v1/swagger.json' }
+const spec = { id: 'one', apiBaseUrls: { dev: 'https://api.example.com' }, swaggerJsonUrl: 'https://docs.example.com/swagger/v1/swagger.json' }
 
 test('upgrades Swagger 2.0 definitions, inherited parameters, body and response schemas', () => {
   const document = normalizeDocument({

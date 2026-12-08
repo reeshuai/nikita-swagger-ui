@@ -93,10 +93,10 @@ await store.save({
   enableTryPanel: true,
   adminToken: '',
   spes: [
-    { id: 'visa-api', name: '10060-入境签证-visa-api', apiBaseUrl: origin, swaggerJsonUrl: `${documentOrigin}/visa/swagger.json` },
-    { id: 'product-api', name: '10040-产品服务-product-api', apiBaseUrl: origin, swaggerJsonUrl: `${documentOrigin}/product/swagger.json` },
-    { id: 'broken-api', name: 'Unavailable service', apiBaseUrl: origin, swaggerJsonUrl: `${documentOrigin}/broken/swagger.json` },
-    { id: 'slow-api', name: 'Slow service', apiBaseUrl: origin, swaggerJsonUrl: `${documentOrigin}/slow/swagger.json` },
+    { id: 'visa-api', name: '10060-入境签证-visa-api', apiBaseUrls: { dev: origin }, swaggerJsonUrl: `${documentOrigin}/visa/swagger.json` },
+    { id: 'product-api', name: '10040-产品服务-product-api', apiBaseUrls: { dev: origin }, swaggerJsonUrl: `${documentOrigin}/product/swagger.json` },
+    { id: 'broken-api', name: 'Unavailable service', apiBaseUrls: { dev: origin }, swaggerJsonUrl: `${documentOrigin}/broken/swagger.json` },
+    { id: 'slow-api', name: 'Slow service', apiBaseUrls: { dev: origin }, swaggerJsonUrl: `${documentOrigin}/slow/swagger.json` },
   ],
 })
 const app = createApp({ store, staticDir: path.join(root, 'ui/dist') })

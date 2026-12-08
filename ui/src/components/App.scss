@@ -53,6 +53,19 @@
   flex-basis: 16px; width: 16px; height: 16px;
   > svg { width: 11px; height: 11px; }
 }
+.workspace-api-env-select {
+  flex: 0 0 auto;
+  max-width: 92px;
+  height: 22px;
+  padding: 1px 18px 1px 6px;
+  border: 1px solid var(--border-secondary);
+  border-radius: 4px;
+  background: var(--surface-bg);
+  color: var(--text-secondary);
+  font: 11px 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  cursor: pointer;
+  &:focus-visible { outline: 2px solid var(--accent-info); outline-offset: 1px; }
+}
 .workspace-service-file-download {
   display: inline-flex; align-items: center; justify-content: center; flex: 0 0 16px;
   width: 16px; height: 16px; border-radius: 3px; color: var(--text-tertiary);
@@ -61,6 +74,7 @@
   svg { width: 11px; height: 11px; }
 }
 .workspace-service-url, .request-server { color: var(--text-tertiary); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.request-server.missing { color: var(--accent-warning); font-style: italic; }
 .workspace-service-mode { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; white-space: nowrap; }
 .workspace-service-actions { display: flex; align-items: center; gap: 4px; }
 .connection-mode {

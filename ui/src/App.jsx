@@ -22,6 +22,7 @@ function App() {
   const [tokens, setTokens] = useState(() => readStorage('aggregator.tokens', {}))
   const [theme, setTheme] = useState(() => readStorage('aggregator.theme', 'light'))
   const [tryPanelCollapsed, setTryPanelCollapsed] = useState(() => readStorage('aggregator.tryPanelCollapsed', false) === true)
+  const [selectedApiEnv, setSelectedApiEnv] = useState(() => readStorage('aggregator.apiEnv', ''))
   const [sidebarWidth, setSidebarWidth] = useState(() => {
     const value = Number(readStorage('aggregator.sidebarWidth', 340))
     return Number.isFinite(value) ? Math.max(MIN_SIDEBAR_WIDTH, value) : 340
@@ -37,8 +38,12 @@ function App() {
   const sidebarMaxWidth = Number.parseInt(config?.sidebarMaxWidth ?? DEFAULT_UI_CONFIG.sidebarMaxWidth, 10)
   const effectiveSidebarWidth = Math.max(MIN_SIDEBAR_WIDTH, Math.min(sidebarMaxWidth, sidebarWidth))
   const spec = config?.spes.find(item => item.id === selectedId) || config?.spes[0] || null
+  const apiEnvs = Object.keys(spec?.apiBaseUrls || {}).filter(env => Boolean(spec.apiBaseUrls[env]))
+  const apiEnv = apiEnvs.includes(selectedApiEnv) ? selectedApiEnv : apiEnvs[0] || ''
   const mode = spec?.mode || 'direct'
-  const enableTryPanel = spec?.enableTryPanel === true && Boolean(spec?.apiBaseUrl)
+  const apiBaseUrl = spec?.apiBaseUrls?.[apiEnv] || ''
+  const hasApiBaseUrl = Object.values(spec?.apiBaseUrls || {}).some(Boolean)
+  const enableTryPanel = spec?.enableTryPanel === true && hasApiBaseUrl
   const source = spec?.swaggerJsonUrl || ''
   const scope = spec ? `${spec.id}:${spec.swaggerJsonSource === 'file' ? `file:${spec.swaggerJsonFileId || 'uploaded'}` : source}` : ''
   const authToken = tokens[scope] || ''
@@ -129,6 +134,7 @@ function App() {
   useEffect(() => { writeStorage('aggregator.tokens', tokens) }, [tokens])
   useEffect(() => { writeStorage('aggregator.endpoints', selectedEndpoints) }, [selectedEndpoints])
   useEffect(() => { writeStorage('aggregator.sidebarWidth', effectiveSidebarWidth) }, [effectiveSidebarWidth])
+  useEffect(() => { if (apiEnv) writeStorage('aggregator.apiEnv', apiEnv) }, [apiEnv])
   useEffect(() => {
     if (!isDragging) return
     const move = event => setSidebarWidth(Math.max(MIN_SIDEBAR_WIDTH, Math.min(sidebarMaxWidth, drag.current.width + event.clientX - drag.current.x)))
@@ -165,7 +171,7 @@ function App() {
         onKeyDown={event => {
           if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return
           event.preventDefault()
-          setSidebarWidth(value => Math.max(MIN_SIDEBAR_WIDTH, Math.min(sidebarMaxWidth, value + (event.key === 'ArrowRight' ? 20 : -20))))
+          setSidebarWidth(Math.max(MIN_SIDEBAR_WIDTH, Math.min(sidebarMaxWidth, effectiveSidebarWidth + (event.key === 'ArrowRight' ? 20 : -20))))
         }} onMouseDown={event => {
         drag.current = { x: event.clientX, width: effectiveSidebarWidth }
         setIsDragging(true)
@@ -176,9 +182,13 @@ function App() {
           <div className="workspace-service">
             <div className="workspace-service-information">
               <div className="workspace-service-addresses">
-                {spec?.apiBaseUrl && <span className="workspace-service-address" title={`接口请求地址：${spec.apiBaseUrl}`} aria-label="接口请求地址">
-                  <CopyButton key={spec.apiBaseUrl} text={spec.apiBaseUrl} label="复制接口请求地址" />
-                  <span className="request-server">{spec.apiBaseUrl}</span>
+                {spec && <span className="workspace-service-address" title={apiBaseUrl ? `接口请求地址（${apiEnv}）：${apiBaseUrl}` : `环境 ${apiEnv} 尚未配置接口请求地址`} aria-label={`接口请求地址（${apiEnv}）`}>
+                  {apiBaseUrl && <CopyButton key={apiBaseUrl} text={apiBaseUrl} label="复制接口请求地址" />}
+                  {apiEnvs.length !== 1 && <select className="workspace-api-env-select" aria-label="API 环境" value={apiEnv} disabled={!apiEnvs.length} onChange={event => setSelectedApiEnv(event.target.value)}>
+                    {!apiEnvs.length && <option value="">无可用环境</option>}
+                    {apiEnvs.map(env => <option key={env} value={env}>{env}</option>)}
+                  </select>}
+                  <span className={`request-server${apiBaseUrl ? '' : ' missing'}`}>{apiBaseUrl || '当前环境未配置接口请求地址'}</span>
                 </span>}
                 <span className="workspace-service-address" title={spec?.swaggerJsonSource === 'file' ? documentLabel : source ? `Swagger JSON 地址：${source}` : documentLabel} aria-label="Swagger JSON 地址">
                   {spec?.swaggerJsonSource === 'file'
@@ -205,13 +215,13 @@ function App() {
         {loading ? (
           <div className="document-loading" role="status"><LoaderCircle className="spin" size={24} /><span>{configState.loading ? '加载服务配置…' : '加载接口文档…'}</span></div>
         ) : (
-          <MainContent key={`${scope}:${selectedEndpoint}`} operation={selectedOperation} apiData={apiData} spec={spec} mode={mode} styles={config?.styles} theme={theme} storageScope={scope}
+          <MainContent key={`${scope}:${selectedEndpoint}:${apiEnv}:${apiBaseUrl}`} operation={selectedOperation} apiData={apiData} spec={spec} apiEnv={apiEnv} apiBaseUrl={apiBaseUrl} mode={mode} styles={config?.styles} theme={theme} storageScope={scope}
             authToken={authToken} authentication={authentication} enableTryPanel={enableTryPanel} isTryPanelCollapsed={tryPanelCollapsed} hasApiData={!!apiData}
             error={error || (!spec ? '请通过管理页面添加服务。' : null)} onRetry={retry} />
         )}
       </div>
-      {isSettingsOpen && <SettingsModal key={scope} isOpen onClose={() => setIsSettingsOpen(false)} token={authToken} authentication={authentication}
-        onSaveToken={value => setTokens(previous => ({ ...previous, [scope]: value }))} spec={spec} mode={mode}
+      {isSettingsOpen && <SettingsModal key={`${scope}:${apiEnv}`} isOpen onClose={() => setIsSettingsOpen(false)} token={authToken} authentication={authentication}
+        onSaveToken={value => setTokens(previous => ({ ...previous, [scope]: value }))} spec={spec} mode={mode} apiEnv={apiEnv} apiBaseUrl={apiBaseUrl}
         onClearCache={() => { clearAppCache(); window.location.replace(window.location.pathname) }}
         onReloadConfig={() => { setConfigRevision(value => value + 1); setIsSettingsOpen(false) }} />}
       {isExportOpen && apiData && <ExportModal isOpen onClose={() => setIsExportOpen(false)} apiData={apiData} />}

@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { X, RefreshCw, Save, Trash2 } from 'lucide-react'
 import './SettingsModal.scss'
 
-function SettingsModal({ isOpen, onClose, token, onSaveToken, spec, mode, authentication, onReloadConfig, onClearCache }) {
+function SettingsModal({ isOpen, onClose, token, onSaveToken, spec, mode, apiEnv, apiBaseUrl, authentication, onReloadConfig, onClearCache }) {
   const [inputToken, setInputToken] = useState(token || '')
   const [cacheError, setCacheError] = useState('')
   const tokenLabel = authentication?.id === 'CustomTokenAuth' && authentication.type === 'apiKey'
@@ -26,7 +26,8 @@ function SettingsModal({ isOpen, onClose, token, onSaveToken, spec, mode, authen
           <dl className="settings-service-details">
             <dt>当前服务</dt><dd>{spec?.name || '暂无服务'}</dd>
             <dt>连接模式</dt><dd>{mode === 'proxy' ? '代理模式' : '直连模式'}</dd>
-            <dt>接口请求地址</dt><dd>{spec?.apiBaseUrl || '—'}</dd>
+            <dt>API 环境</dt><dd>{apiEnv || '—'}</dd>
+            <dt>接口请求地址</dt><dd>{apiBaseUrl || '当前环境未配置'}</dd>
             <dt>Swagger JSON 地址</dt><dd>{spec?.swaggerJsonUrl || '—'}</dd>
           </dl>
           <div className="setting-item">
