@@ -27,9 +27,6 @@ function migrateService(entry) {
 export function normalizeStoredConfig(input) {
   const entries = input?.spes ?? input?.specs
   const config = normalizeConfig(Array.isArray(entries) ? { ...input, spes: entries.map(migrateService) } : input)
-  if (input.lastSavedAt !== undefined && (typeof input.lastSavedAt !== 'string' || !Number.isFinite(Date.parse(input.lastSavedAt)))) {
-    throw new Error('lastSavedAt must be a valid date-time string')
-  }
   if (Object.hasOwn(input, 'adminAccount')) {
     if (typeof input.adminAccount !== 'string' || !input.adminAccount.trim()
       || input.adminAccount.length > 100 || /[:\r\n]/.test(input.adminAccount)) {

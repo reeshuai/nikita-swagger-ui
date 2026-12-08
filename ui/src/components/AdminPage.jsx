@@ -98,6 +98,13 @@ function pickerColor(value) {
   return '#000000'
 }
 
+function formatSavedAt(value) {
+  const date = new Date(value)
+  return Number.isFinite(date.getTime())
+    ? new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(date)
+    : '暂无保存记录'
+}
+
 function AdminPage() {
   const contentRef = useRef(null)
   const toolbarRef = useRef(null)
@@ -391,7 +398,7 @@ function AdminPage() {
         <AdminSectionNav contentRef={contentRef} toolbarRef={toolbarRef} enabled={!locked} />
         <form className="admin-main admin-config" ref={contentRef} onSubmit={save}>
         <div className="admin-title-row" ref={toolbarRef}>
-          <h1>配置管理</h1>
+          <div className="admin-title-info"><h1>配置管理</h1><span className="admin-saved-time">最近保存：{formatSavedAt(savedConfig?.lastSavedAt)}</span></div>
           <div className="admin-actions">
             {dirty && <span className="unsaved-indicator">未保存</span>}
             <button type="button" className="admin-button" onClick={() => { setLoading(true); setMessage(null); loadConfig(authorization) }} disabled={loading || saving}><RefreshCw size={15} className={loading ? 'spin' : ''} />重新加载</button>

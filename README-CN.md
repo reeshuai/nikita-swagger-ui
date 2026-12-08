@@ -74,7 +74,7 @@ npm start
 - `allowLogin`：是否允许管理页登录，默认 `true`。设为 `false` 后，管理配置读取、保存和 Swagger 文件上传都会被拒绝；需要手动修改配置文件再重新启用。
 - `lastSavedAt`：配置文件最近一次保存时间，由服务自动写入 ISO 8601 时间戳，不需要手动维护。
 - `apiBaseUrl`：发送接口调试请求的绝对 HTTP(S) 服务器地址，可包含路径前缀，也可留空。留空时该服务的测试面板不可启用，后端也会拒绝代理请求。OpenAPI 的 `servers` 和 Swagger 2.0 的 host/basePath 均不会覆盖此配置。
-- `swaggerJsonUrl`：远程 Swagger / OpenAPI JSON 文档的完整 HTTP(S) 地址，可带查询参数，也可与 `apiBaseUrl` 使用不同的服务器或路径。管理页可在 URL 和文件来源间单选切换，但会保留另一来源内容；上传文件保存在配置文件旁的 `swagger-json/` 目录，配置使用 `swaggerJsonSource` 指定当前来源，并保留 `swaggerJsonFileId` 和 `swaggerJsonFileName`。
+- `swaggerJsonUrl`：远程 Swagger / OpenAPI JSON 文档的完整 HTTP(S) 地址，可带查询参数，也可与 `apiBaseUrl` 使用不同的服务器或路径。管理页可在 URL 和文件来源间单选切换，但会保留另一来源内容；上传文件保存在配置文件旁的 `swagger-json/` 目录，配置使用 `swaggerJsonSource` 指定当前来源，并保留 `swaggerJsonFileId` 和 `swaggerJsonFileName`。成功保存配置后，会自动删除不再被服务引用的旧上传文件。
 - `mode`：每个服务的连接模式，可选 `proxy` 或 `direct`，默认 `direct`。
 - `proxyTimeoutMs`：该服务的代理请求超时时间，单位毫秒，支持 `1` 到 `2147483647` 的整数，默认 `15000`，用于代理模式的文档读取和接口请求。
 - `enableTryPanel`：是否启用该服务的测试面板，默认 `true`；接口请求地址为空时强制为 `false`。关闭后后端拒绝该服务所有 `/api/aggregator/specs/:id/request` 请求。

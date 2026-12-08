@@ -18,15 +18,20 @@
 }
 
 .resize-handle {
-  width: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
   background-color: transparent;
   cursor: col-resize;
   transition: background-color 0.15s;
   flex-shrink: 0;
+  color: var(--text-muted);
 
-  &:hover {
-    background-color: var(--accent-info);
-  }
+  svg { opacity: .7; transition: opacity .15s, color .15s; }
+
+  &:hover, &:focus-visible { background-color: color-mix(in srgb, var(--accent-info) 12%, transparent); color: var(--accent-info); outline: none; }
+  &:hover svg, &:focus-visible svg { opacity: 1; }
 }
 
 .aggregator-app {

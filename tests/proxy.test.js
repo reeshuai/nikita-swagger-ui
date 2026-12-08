@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { access, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { gzipSync } from 'node:zlib'
@@ -143,6 +143,47 @@ test('uploads and serves a Swagger JSON file for a direct-mode service', async t
   assert.equal((await fetch(uploadUrl, {
     method: 'POST', headers: { ...adminHeaders('upload-secret'), 'Content-Type': 'application/json' }, body: JSON.stringify({ fileName: 'bad.json', document: { paths: {} } }),
   })).status, 400)
+})
+
+test('removes an old uploaded Swagger file after a successful config save replaces its reference', async t => {
+  const { base, store } = await fixture(t, { adminToken: 'upload-secret' })
+  const uploadUrl = `${base}/api/aggregator/admin/specs/one/swagger-json`
+  const upload = async fileName => {
+    const response = await fetch(uploadUrl, {
+      method: 'POST', headers: { ...adminHeaders('upload-secret'), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fileName,
+        document: { openapi: '3.0.4', info: { title: fileName, version: '1' }, paths: {} },
+      }),
+    })
+    assert.equal(response.status, 200)
+    return (await response.json()).fileId
+  }
+  const saveConfig = async config => fetch(`${base}/api/aggregator/config`, {
+    method: 'PUT', headers: { ...adminHeaders('upload-secret'), 'Content-Type': 'application/json' }, body: JSON.stringify(config),
+  })
+  const filePath = fileId => path.join(path.dirname(store.file), 'swagger-json', `${fileId}.json`)
+  const initial = await store.get()
+  const firstFileId = await upload('first.json')
+  initial.spes[0] = { ...initial.spes[0], swaggerJsonFile: true, swaggerJsonFileId: firstFileId, swaggerJsonFileName: 'first.json', swaggerJsonSource: 'file' }
+  assert.equal((await saveConfig(initial)).status, 200)
+  await access(filePath(firstFileId))
+
+  const secondFileId = await upload('second.json')
+  await access(filePath(firstFileId))
+  const replacement = await store.get()
+  replacement.spes[0] = { ...replacement.spes[0], swaggerJsonFileId: secondFileId, swaggerJsonFileName: 'second.json', swaggerJsonSource: 'file' }
+  const staleSave = await fetch(`${base}/api/aggregator/config`, {
+    method: 'PUT', headers: { ...adminHeaders('upload-secret'), 'Content-Type': 'application/json', 'If-Match': 'stale-revision' },
+    body: JSON.stringify(replacement),
+  })
+  assert.equal(staleSave.status, 409)
+  await access(filePath(firstFileId))
+  const saved = await saveConfig(replacement)
+  assert.equal(saved.status, 200)
+  assert.equal(Object.hasOwn(await saved.json(), 'previousConfig'), false)
+  await assert.rejects(access(filePath(firstFileId)), { code: 'ENOENT' })
+  await access(filePath(secondFileId))
 })
 
 test('rejects backend API proxy calls for direct services and services without an API base address', async t => {
@@ -295,8 +336,10 @@ test('admin saves persist immediately, require configured token and reject stale
   Object.assign(headers, adminHeaders('admin-secret'))
   const response = await fetch(url, { method: 'PUT', headers, body: JSON.stringify(settings) })
   assert.equal(response.status, 200)
-  assert.deepEqual(await store.get(), { ...settings, adminAccount: 'admin12345', adminToken: 'admin-secret' })
-  assert.deepEqual(await (await fetch(url)).json(), settings)
+  const persisted = await store.get()
+  assert.deepEqual(persisted, { ...settings, adminAccount: 'admin12345', adminToken: 'admin-secret', lastSavedAt: persisted.lastSavedAt })
+  assert.ok(Number.isFinite(Date.parse(persisted.lastSavedAt)))
+  assert.deepEqual(await (await fetch(url)).json(), { ...settings, lastSavedAt: persisted.lastSavedAt })
   assert.equal((await fetch(url, { method: 'PUT', headers, body: JSON.stringify(snapshot.config) })).status, 409)
 })
 

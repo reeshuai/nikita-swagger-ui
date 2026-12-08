@@ -77,6 +77,9 @@ export function createApp({ config, configFile, store, staticDir, devMiddleware,
   const getConfig = async () => store ? store.get() : normalizeStoredConfig(config ?? JSON.parse(await readFile(configFile, 'utf8')))
   const configPath = store?.file || configFile
   const swaggerFilePath = fileId => path.join(path.dirname(path.resolve(configPath)), 'swagger-json', `${fileId}.json`)
+  const referencedSwaggerFiles = config => new Set((config?.spes || [])
+    .filter(spec => spec.swaggerJsonFile && typeof spec.swaggerJsonFileId === 'string')
+    .map(spec => spec.swaggerJsonFileId))
   const requireAdmin = async (req, res, next) => {
     const settings = await getConfig()
     if (!settings.allowLogin) return res.status(403).json({ error: '管理登录已在配置文件中禁用。' })
@@ -147,7 +150,16 @@ export function createApp({ config, configFile, store, staticDir, devMiddleware,
     } catch (error) {
       return res.status(400).json({ error: error.message })
     }
-    const saved = await store.save(settings, req.get('if-match'))
+    const { previousConfig, ...saved } = await store.save(settings, req.get('if-match'))
+    const currentFiles = referencedSwaggerFiles(saved.config)
+    for (const fileId of referencedSwaggerFiles(previousConfig)) {
+      if (currentFiles.has(fileId)) continue
+      try {
+        await unlink(swaggerFilePath(fileId))
+      } catch (error) {
+        if (error.code !== 'ENOENT') logger.error(`Unable to remove unreferenced Swagger JSON file: ${error.message}`)
+      }
+    }
     await logger.configure?.({
       directory: saved.config.logDirectory,
       retentionDays: saved.config.logRetentionDays,

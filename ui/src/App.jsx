@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { PanelLeft, ChevronLeft, ChevronRight, PanelRightClose, PanelRightOpen, RefreshCw, Network, Radio, LoaderCircle, Lock, Sun, Moon, Settings, Download } from 'lucide-react'
+import { PanelLeft, ChevronLeft, ChevronRight, PanelRightClose, PanelRightOpen, RefreshCw, Network, Radio, LoaderCircle, Lock, Sun, Moon, Settings, Download, GripVertical } from 'lucide-react'
 import { AGGREGATOR_PATH, DEFAULT_UI_CONFIG, MIN_SIDEBAR_WIDTH, normalizeConfig } from '../../shared/config.js'
 import { clearAppCache, documentUrl, parseEndpoints, readStorage, writeStorage } from './utils/aggregator'
 import { normalizeDocument } from './utils/document'
@@ -160,10 +160,16 @@ function App() {
           {sidebarCollapsed ? <ChevronRight size={14} aria-hidden="true" /> : <ChevronLeft size={14} aria-hidden="true" />}
         </button>
       </div>
-      <div className="resize-handle" onMouseDown={event => {
+      <div className="resize-handle" role="separator" aria-orientation="vertical" aria-label="拖动调整侧边栏宽度" title="左右拖动调整侧边栏宽度" tabIndex={0}
+        aria-valuenow={effectiveSidebarWidth} aria-valuemin={MIN_SIDEBAR_WIDTH} aria-valuemax={sidebarMaxWidth}
+        onKeyDown={event => {
+          if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return
+          event.preventDefault()
+          setSidebarWidth(value => Math.max(MIN_SIDEBAR_WIDTH, Math.min(sidebarMaxWidth, value + (event.key === 'ArrowRight' ? 20 : -20))))
+        }} onMouseDown={event => {
         drag.current = { x: event.clientX, width: effectiveSidebarWidth }
         setIsDragging(true)
-      }} />
+      }}><GripVertical size={14} strokeWidth={2} aria-hidden="true" /></div>
       <div className="workspace">
         <header className="workspace-header">
           <button className="icon-button mobile-navigation" title="服务与接口" aria-label="服务与接口" onClick={() => setSidebarOpen(true)}><PanelLeft size={18} /></button>

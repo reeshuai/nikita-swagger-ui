@@ -91,6 +91,10 @@ export function normalizeConfig(input) {
   if (configPropertyVersion !== CONFIG_PROPERTY_VERSION) throw new Error(`Unsupported configPropertyVersion: ${configPropertyVersion}`)
   const allowLogin = input.allowLogin === undefined ? true : input.allowLogin
   if (typeof allowLogin !== 'boolean') throw new Error('allowLogin must be a boolean')
+  const lastSavedAt = input.lastSavedAt
+  if (lastSavedAt !== undefined && (typeof lastSavedAt !== 'string' || !Number.isFinite(Date.parse(lastSavedAt)))) {
+    throw new Error('lastSavedAt must be a valid date-time string')
+  }
   const isShowLogo = input.isShowLogo ?? DEFAULT_UI_CONFIG.isShowLogo
   if (typeof isShowLogo !== 'boolean') throw new Error('isShowLogo must be a boolean')
   const logoText = input.logoText === undefined ? DEFAULT_UI_CONFIG.logoText : input.logoText
@@ -162,5 +166,5 @@ export function normalizeConfig(input) {
     return { id, name, apiBaseUrl, swaggerJsonUrl, swaggerJsonSource, ...(swaggerJsonFile ? { swaggerJsonFile: true, swaggerJsonFileId: entry.swaggerJsonFileId, ...(fileName ? { swaggerJsonFileName: fileName } : {}) } : {}), mode, proxyTimeoutMs, enableTryPanel }
   })
   const styles = normalizeStyles(input.styles)
-  return { configPropertyVersion, allowLogin, isShowLogo, logoText: logoText.trim(), sidebarMaxWidth: `${widthInPixels}px`, logDirectory: logDirectory.trim(), logRetentionDays, styles, spes }
+  return { configPropertyVersion, allowLogin, ...(lastSavedAt ? { lastSavedAt } : {}), isShowLogo, logoText: logoText.trim(), sidebarMaxWidth: `${widthInPixels}px`, logDirectory: logDirectory.trim(), logRetentionDays, styles, spes }
 }

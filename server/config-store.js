@@ -109,7 +109,7 @@ export class ConfigStore {
         await file?.close()
         await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error })
       }
-      return snapshot(config)
+      return { ...snapshot(config), previousConfig: current }
     })
     this.#pending = operation.then(() => undefined, () => undefined)
     return operation

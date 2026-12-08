@@ -128,6 +128,8 @@
   border-bottom: 1px solid var(--border-primary);
 }
 .admin-title-row h1 { margin: 0; font-size: 20px; font-weight: 600; white-space: nowrap; }
+.admin-title-info { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; min-width: 0; }
+.admin-saved-time { color: var(--text-tertiary); font-size: 11px; white-space: nowrap; }
 .admin-button {
   display: inline-flex;
   align-items: center;
@@ -416,6 +418,8 @@
     &[aria-current="location"] { border-bottom-color: var(--accent-green); }
   }
   .admin-title-row h1 { font-size: 18px; }
+  .admin-title-info { gap: 2px 8px; }
+  .admin-saved-time { font-size: 10px; }
   .admin-config > .admin-title-row { min-height: 58px; padding: 10px 0; flex-wrap: wrap; }
   .admin-actions { gap: 6px; }
   .admin-button { padding: 5px 8px; }

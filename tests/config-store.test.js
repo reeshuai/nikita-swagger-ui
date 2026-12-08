@@ -37,8 +37,9 @@ test('creates missing directories and default config, preserves existing config 
   const other = new ConfigStore(path.join(path.dirname(file), 'other-config.json'))
   assert.notEqual((await other.initialize()).adminToken, adminToken)
   await store.save(settings)
+  const savedAt = JSON.parse(await readFile(file, 'utf8')).lastSavedAt
   const restarted = new ConfigStore(file)
-  assert.deepEqual(await restarted.initialize(), { ...settings, adminAccount, adminToken })
+  assert.deepEqual(await restarted.initialize(), { ...settings, adminAccount, adminToken, lastSavedAt: savedAt })
 })
 
 test('persists validated changes and reads external file edits without restarting', async t => {
@@ -167,7 +168,9 @@ test('adds default logo text to legacy files and persists custom text without ch
   const { logoText, ...legacy } = original
   assert.equal(logoText, 'Swagger Aggregator')
   await writeFile(file, JSON.stringify(legacy))
-  assert.deepEqual(await new ConfigStore(file).initialize(), original)
+  const migrated = await new ConfigStore(file).initialize()
+  assert.equal(migrated.logoText, original.logoText)
+  assert.ok(Number.isFinite(Date.parse(migrated.lastSavedAt)))
   const content = await readFile(file, 'utf8')
   const persisted = JSON.parse(content)
   assert.deepEqual(persisted, { ...original, lastSavedAt: persisted.lastSavedAt })
@@ -206,7 +209,8 @@ test('adds per-service timeout defaults to legacy files', async t => {
 test('persists logo visibility and sidebar width in pixels through snapshots and restarts', async t => {
   const { store, file } = await fixture(t)
   await store.save({ ...settings, isShowLogo: true, sidebarMaxWidth: 800 })
-  const expected = { ...settings, isShowLogo: true, sidebarMaxWidth: '800px' }
+  const savedAt = JSON.parse(await readFile(file, 'utf8')).lastSavedAt
+  const expected = { ...settings, isShowLogo: true, sidebarMaxWidth: '800px', lastSavedAt: savedAt }
   assert.deepEqual((await store.snapshot()).config, expected)
   const restarted = new ConfigStore(file)
   const { adminAccount, adminToken } = await store.get()
@@ -264,7 +268,9 @@ test('preserves private admin credentials on public config saves and excludes th
   const { store, file } = await fixture(t)
   await store.save({ ...settings, adminAccount: 'admin54321', adminToken: 'file-secret' })
   const before = await store.snapshot()
-  assert.deepEqual(before.config, settings)
+  const { lastSavedAt, ...publicConfig } = before.config
+  assert.deepEqual(publicConfig, settings)
+  assert.ok(Number.isFinite(Date.parse(lastSavedAt)))
   assert.equal((await store.get()).adminToken, 'file-secret')
   assert.equal((await store.get()).adminAccount, 'admin54321')
   await store.save({ mode: 'proxy', spes: [] }, before.revision)
