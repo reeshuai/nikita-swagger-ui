@@ -30,6 +30,7 @@ export function clearAppCache() {
 
 export function documentUrl(spec, mode) {
   const source = spec.swaggerJsonUrl
+  if (spec.swaggerJsonSource === 'file') return `${AGGREGATOR_PATH}/specs/${encodeURIComponent(spec.id)}/document?source=uploaded`
   return mode === 'direct' ? source : `${AGGREGATOR_PATH}/specs/${encodeURIComponent(spec.id)}/document?source=${encodeURIComponent(source)}`
 }
 

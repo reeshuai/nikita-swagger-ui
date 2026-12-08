@@ -1,4 +1,4 @@
-import { httpUrl, normalizeConfig } from '../shared/config.js'
+import { CONFIG_PROPERTY_VERSION, httpUrl, normalizeConfig } from '../shared/config.js'
 
 function migrateService(entry) {
   if (!entry || typeof entry !== 'object') return entry
@@ -27,6 +27,9 @@ function migrateService(entry) {
 export function normalizeStoredConfig(input) {
   const entries = input?.spes ?? input?.specs
   const config = normalizeConfig(Array.isArray(entries) ? { ...input, spes: entries.map(migrateService) } : input)
+  if (input.lastSavedAt !== undefined && (typeof input.lastSavedAt !== 'string' || !Number.isFinite(Date.parse(input.lastSavedAt)))) {
+    throw new Error('lastSavedAt must be a valid date-time string')
+  }
   if (Object.hasOwn(input, 'adminAccount')) {
     if (typeof input.adminAccount !== 'string' || !input.adminAccount.trim()
       || input.adminAccount.length > 100 || /[:\r\n]/.test(input.adminAccount)) {
@@ -41,4 +44,24 @@ export function normalizeStoredConfig(input) {
     config.adminToken = input.adminToken
   }
   return config
+}
+
+function migrateLegacyConfigToV1(input) {
+  return normalizeStoredConfig({ ...input, configPropertyVersion: CONFIG_PROPERTY_VERSION })
+}
+
+// Add a new entry here for each future schema version (for example, v1.0 -> v1.1).
+const CONFIG_MIGRATIONS = { legacy: migrateLegacyConfigToV1 }
+
+export function upgradeConfig(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Configuration must be an object')
+  let config = input
+  let version = Object.hasOwn(input, 'configPropertyVersion') ? input.configPropertyVersion : 'legacy'
+  while (version !== CONFIG_PROPERTY_VERSION) {
+    const migrate = CONFIG_MIGRATIONS[version]
+    if (!migrate) throw new Error(`No configuration migration is registered from ${version} to ${CONFIG_PROPERTY_VERSION}`)
+    config = migrate(config)
+    version = config.configPropertyVersion
+  }
+  return normalizeStoredConfig(config)
 }

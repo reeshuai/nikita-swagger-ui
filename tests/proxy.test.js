@@ -57,7 +57,7 @@ async function fixture(t, { mode = 'proxy', adminToken = '', proxyTimeoutMs = 20
   t.after(() => rm(directory, { recursive: true, force: true }))
   const store = new ConfigStore(path.join(directory, 'config.json'))
   await store.initialize()
-  await store.save({ mode, proxyTimeoutMs, enableTryPanel, adminAccount: 'admin12345', adminToken, spes: [{ id: 'one', name: 'One', apiBaseUrl: target, swaggerJsonUrl: `${target}/swagger.json?key=1` }] })
+  await store.save({ adminAccount: 'admin12345', adminToken, spes: [{ id: 'one', name: 'One', apiBaseUrl: target, swaggerJsonUrl: `${target}/swagger.json?key=1`, mode, proxyTimeoutMs, enableTryPanel }] })
   const app = createApp({ store })
   const base = await listen(t, http.createServer(app))
   const proxy = url => `${base}/api/aggregator/specs/one/request?url=${encodeURIComponent(url)}`
@@ -73,8 +73,7 @@ test('blocks all API proxy methods when testing is disabled or omitted while all
   }
   assert.deepEqual(upstreamRequests, [])
   assert.equal((await fetch(`${base}/api/aggregator/specs/one/document`)).status, 200)
-  const { enableTryPanel, ...legacy } = await store.get()
-  assert.equal(enableTryPanel, false)
+  const legacy = await store.get()
   await writeFile(store.file, JSON.stringify(legacy))
   const before = upstreamRequests.length
   assert.equal((await fetch(proxy(`${target}/blocked`))).status, 403)
@@ -87,10 +86,10 @@ test('admin changes enable and revoke API proxy access immediately', async t => 
   for (const enabled of [true, false, true]) {
     const saved = await fetch(`${base}/api/aggregator/config`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...settings, enableTryPanel: enabled }),
+      body: JSON.stringify({ ...settings, spes: settings.spes.map(service => ({ ...service, enableTryPanel: enabled })) }),
     })
     assert.equal(saved.status, 200)
-    assert.equal((await saved.json()).config.enableTryPanel, enabled)
+    assert.equal((await saved.json()).config.spes[0].enableTryPanel, enabled)
     const before = upstreamRequests.length
     assert.equal((await fetch(proxy(`${target}/test`))).status, enabled ? 200 : 403)
     assert.equal(upstreamRequests.length, before + Number(enabled))
@@ -119,6 +118,47 @@ test('fetches the complete Swagger URL and rejects requests for a stale document
   assert.equal((await (await fetch(document)).json()).url, '/gateway/swagger/v1/swagger.json?key=2')
   assert.equal((await fetch(`${document}?source=${encodeURIComponent(`${target}/swagger.json?key=1`)}`)).status, 409)
   assert.equal((await fetch(`${document}?source=${encodeURIComponent(`${target}/gateway/swagger/v1/swagger.json?key=2`)}`)).status, 200)
+})
+
+test('uploads and serves a Swagger JSON file for a direct-mode service', async t => {
+  const { base, store } = await fixture(t, { adminToken: 'upload-secret' })
+  const config = await store.get()
+  const uploadUrl = `${base}/api/aggregator/admin/specs/one/swagger-json`
+  assert.equal((await fetch(uploadUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401)
+  const document = { openapi: '3.0.4', info: { title: 'Uploaded API', version: '1' }, paths: { '/items': { get: { responses: { 200: { description: 'OK' } } } } } }
+  const uploaded = await fetch(uploadUrl, {
+    method: 'POST', headers: { ...adminHeaders('upload-secret'), 'Content-Type': 'application/json' }, body: JSON.stringify({ document, fileName: 'uploaded.json' }),
+  })
+  assert.equal(uploaded.status, 200)
+  const uploadResult = await uploaded.json()
+  assert.equal(uploadResult.uploaded, true)
+  const { fileId } = uploadResult
+  assert.match(fileId, /^one_uploaded\.json_\d{13}$/)
+  config.spes[0] = { ...config.spes[0], swaggerJsonFile: true, swaggerJsonFileId: fileId, swaggerJsonFileName: 'uploaded.json', swaggerJsonSource: 'file', mode: 'direct' }
+  await store.save(config)
+  const fetched = await fetch(`${base}/api/aggregator/specs/one/document?source=uploaded`)
+  assert.equal(fetched.status, 200)
+  assert.deepEqual(await fetched.json(), document)
+  assert.equal((await fetch(`${base}/api/aggregator/specs/one/document?source=other`)).status, 409)
+  assert.equal((await fetch(uploadUrl, {
+    method: 'POST', headers: { ...adminHeaders('upload-secret'), 'Content-Type': 'application/json' }, body: JSON.stringify({ fileName: 'bad.json', document: { paths: {} } }),
+  })).status, 400)
+})
+
+test('rejects backend API proxy calls for direct services and services without an API base address', async t => {
+  const { base, target, store, upstreamRequests } = await fixture(t)
+  const config = await store.get()
+  const url = `${base}/api/aggregator/specs/one/request?url=${encodeURIComponent(`${target}/blocked`)}`
+  config.spes[0].mode = 'direct'
+  await store.save(config)
+  assert.equal((await fetch(url)).status, 409)
+  config.spes[0].mode = 'proxy'
+  config.spes[0].apiBaseUrl = ''
+  config.spes[0].enableTryPanel = true
+  await store.save(config)
+  assert.equal((await fetch(url)).status, 403)
+  assert.equal((await store.get()).spes[0].enableTryPanel, false)
+  assert.deepEqual(upstreamRequests, [])
 })
 
 test('streams JSON body, custom headers, encoded paths and query without changing status', async t => {
@@ -212,7 +252,7 @@ test('rejects unknown services, unregistered origins, non-HTTP URLs and proxy ca
   assert.equal((await fetch(proxy('http://example.com/'))).status, 403)
   assert.equal((await fetch(proxy('file:///etc/passwd'))).status, 400)
   const config = await store.get()
-  await store.save({ ...config, mode: 'direct' })
+  await store.save({ ...config, spes: config.spes.map(service => ({ ...service, mode: 'direct' })) })
   assert.equal((await fetch(proxy(`${target}/`))).status, 409)
 })
 
@@ -258,6 +298,21 @@ test('admin saves persist immediately, require configured token and reject stale
   assert.deepEqual(await store.get(), { ...settings, adminAccount: 'admin12345', adminToken: 'admin-secret' })
   assert.deepEqual(await (await fetch(url)).json(), settings)
   assert.equal((await fetch(url, { method: 'PUT', headers, body: JSON.stringify(snapshot.config) })).status, 409)
+})
+
+test('disabling allowLogin blocks admin reads, uploads and saves while leaving public config available', async t => {
+  const { base, store } = await fixture(t, { adminToken: 'admin-secret' })
+  const current = await store.get()
+  await store.save({ ...current, allowLogin: false })
+  const headers = { ...adminHeaders('admin-secret'), 'Content-Type': 'application/json' }
+  assert.equal((await fetch(`${base}/api/aggregator/config`)).status, 200)
+  assert.equal((await fetch(`${base}/api/aggregator/admin/config`, { headers })).status, 403)
+  assert.equal((await fetch(`${base}/api/aggregator/admin/specs/one/swagger-json`, {
+    method: 'POST', headers, body: JSON.stringify({}),
+  })).status, 403)
+  assert.equal((await fetch(`${base}/api/aggregator/config`, {
+    method: 'PUT', headers, body: JSON.stringify(current),
+  })).status, 403)
 })
 
 test('file admin token protects reads and writes, stays private, and updates without restarting', async t => {
@@ -309,19 +364,21 @@ test('saved proxy timeout changes apply immediately to API and document requests
   const settings = (await store.snapshot()).config
   const response = await fetch(`${base}/api/aggregator/config`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...settings, proxyTimeoutMs: 50 }),
+    body: JSON.stringify({ ...settings, spes: settings.spes.map(service => ({ ...service, proxyTimeoutMs: 50 })) }),
   })
   assert.equal(response.status, 200)
-  assert.equal((await response.json()).config.proxyTimeoutMs, 50)
+  assert.equal((await response.json()).config.spes[0].proxyTimeoutMs, 50)
   assert.equal((await fetch(proxy(`${target}/delayed`))).status, 504)
   assert.equal((await fetch(document)).status, 504)
   const invalid = await fetch(`${base}/api/aggregator/config`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...settings, proxyTimeoutMs: 0 }),
+    body: JSON.stringify({ ...settings, spes: settings.spes.map(service => ({ ...service, proxyTimeoutMs: 0 })) }),
   })
   assert.equal(invalid.status, 400)
-  assert.equal((await store.get()).proxyTimeoutMs, 50)
-  await writeFile(store.file, JSON.stringify({ ...await store.get(), proxyTimeoutMs: 2000 }))
+  assert.equal((await store.get()).spes[0].proxyTimeoutMs, 50)
+  const external = await store.get()
+  external.spes[0].proxyTimeoutMs = 2000
+  await writeFile(store.file, JSON.stringify(external))
   assert.equal((await fetch(proxy(`${target}/delayed`))).status, 200)
   assert.equal((await fetch(document)).status, 200)
 })

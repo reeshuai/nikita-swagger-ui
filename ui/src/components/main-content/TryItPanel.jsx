@@ -5,6 +5,7 @@ import { RotateCcw } from 'lucide-react'
 import CodeExample from './CodeExample'
 import { useCodeExamples } from '../../hooks/useCodeExamples'
 import { copyText } from '../../utils/clipboard'
+import { readStorage, writeStorage } from '../../utils/aggregator'
 import { formatRequestParams } from '../../utils/request'
 import CopyButton from '../CopyButton'
 import ParamsInput from './ParamsInput'
@@ -14,6 +15,18 @@ import SendIcon from '../icons/SendIcon'
 import './TryItPanel.scss'
 
 hljs.registerLanguage('json', json)
+
+const BODY_INPUT_HEIGHT_KEY = 'aggregator.bodyInputHeight'
+const DEFAULT_BODY_INPUT_HEIGHT = 260
+const MIN_BODY_INPUT_HEIGHT = 120
+const MAX_BODY_INPUT_HEIGHT = 1000
+
+function getBodyInputHeight() {
+  const height = readStorage(BODY_INPUT_HEIGHT_KEY, DEFAULT_BODY_INPUT_HEIGHT)
+  return Number.isFinite(height)
+    ? Math.max(MIN_BODY_INPUT_HEIGHT, Math.min(MAX_BODY_INPUT_HEIGHT, height))
+    : DEFAULT_BODY_INPUT_HEIGHT
+}
 
 /**
  * 右侧测试面板
@@ -51,8 +64,10 @@ function TryItPanel({
   const [copySuccess, setCopySuccess] = useState(false)
   const [isEditingBody, setIsEditingBody] = useState(false)
   const textareaRef = useRef(null)
+  const bodyInputWrapperRef = useRef(null)
   const highlightRef = useRef(null)
   const highlightPreRef = useRef(null)
+  const [bodyInputHeight] = useState(getBodyInputHeight)
 
   // 判断 request body 是否为空
   // 支持对象 {} 和数组 [] 类型的空值判断
@@ -70,6 +85,19 @@ function TryItPanel({
     }
     return false
   }, [requestBody])
+
+  useEffect(() => {
+    const wrapper = bodyInputWrapperRef.current
+    if (!wrapper) return undefined
+    const observer = new ResizeObserver(([entry]) => {
+      const height = Math.round(entry.contentRect.height)
+      if (height >= MIN_BODY_INPUT_HEIGHT && height <= MAX_BODY_INPUT_HEIGHT) {
+        writeStorage(BODY_INPUT_HEIGHT_KEY, height)
+      }
+    })
+    observer.observe(wrapper)
+    return () => observer.disconnect()
+  }, [isRequestBodyEmpty, isEditingBody])
 
   // JSON 语法高亮
   useEffect(() => {
@@ -190,7 +218,7 @@ function TryItPanel({
               <span className="body-empty-text">No content</span>
             </div>
           ) : (
-            <div className="body-input-wrapper">
+            <div className="body-input-wrapper" ref={bodyInputWrapperRef} style={{ height: `${bodyInputHeight}px` }}>
               <pre ref={highlightPreRef} className="body-highlight">
                 <code ref={highlightRef} className="language-json" />
               </pre>

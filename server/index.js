@@ -62,7 +62,7 @@ try {
   })
   const server = app.listen(port, host, () => {
     logger.info(`Swagger Aggregator: http://localhost:${server.address().port}`)
-    logger.info(`Mode: ${config.mode}; services: ${config.spes.length}; config: ${configFile}`)
+    logger.info(`Service modes: ${[...new Set(config.spes.map(spec => spec.mode))].join(', ') || 'none'}; services: ${config.spes.length}; config: ${configFile}`)
     logger.info(`Logs: ${logger.directory}; retention: ${config.logRetentionDays} days`)
   })
   server.on('error', async error => {

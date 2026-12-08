@@ -37,12 +37,13 @@ function App() {
   const sidebarMaxWidth = Number.parseInt(config?.sidebarMaxWidth ?? DEFAULT_UI_CONFIG.sidebarMaxWidth, 10)
   const effectiveSidebarWidth = Math.max(MIN_SIDEBAR_WIDTH, Math.min(sidebarMaxWidth, sidebarWidth))
   const spec = config?.spes.find(item => item.id === selectedId) || config?.spes[0] || null
-  const mode = config?.mode || 'proxy'
-  const enableTryPanel = config?.enableTryPanel === true
+  const mode = spec?.mode || 'direct'
+  const enableTryPanel = spec?.enableTryPanel === true && Boolean(spec?.apiBaseUrl)
   const source = spec?.swaggerJsonUrl || ''
-  const scope = spec ? `${spec.id}:${source}` : ''
+  const scope = spec ? `${spec.id}:${spec.swaggerJsonSource === 'file' ? `file:${spec.swaggerJsonFileId || 'uploaded'}` : source}` : ''
   const authToken = tokens[scope] || ''
   const documentKey = `${scope}:${mode}:${documentRevision}:${authToken}`
+  const documentLabel = spec?.swaggerJsonSource === 'file' ? `本地文件：${spec.swaggerJsonFileName || 'Swagger JSON'}` : source || '服务文档聚合'
   const activeDocument = documentState.key === documentKey ? documentState : { data: null, error: null, loading: true }
   const apiData = activeDocument.data
   const endpoints = useMemo(() => parseEndpoints(apiData), [apiData])
@@ -173,9 +174,12 @@ function App() {
                   <CopyButton key={spec.apiBaseUrl} text={spec.apiBaseUrl} label="复制接口请求地址" />
                   <span className="request-server">{spec.apiBaseUrl}</span>
                 </span>}
-                <span className="workspace-service-address" title={source ? `Swagger JSON 地址：${source}` : '服务文档聚合'} aria-label="Swagger JSON 地址">
-                  {source && <CopyButton key={source} text={source} label="复制 Swagger JSON 地址" />}
-                  <span className="workspace-service-url">{source || '服务文档聚合'}</span>
+                <span className="workspace-service-address" title={spec?.swaggerJsonSource === 'file' ? documentLabel : source ? `Swagger JSON 地址：${source}` : documentLabel} aria-label="Swagger JSON 地址">
+                  {spec?.swaggerJsonSource === 'file'
+                    ? <a className="workspace-service-file-download" href={`${documentUrl(spec, mode)}&download=1`}
+                      download={spec.swaggerJsonFileName || 'swagger.json'} aria-label="下载 Swagger JSON 文件" title="下载 Swagger JSON 文件"><Download size={12} aria-hidden="true" /></a>
+                    : source && <CopyButton key={source} text={source} label="复制 Swagger JSON 地址" />}
+                  <span className="workspace-service-url">{documentLabel}</span>
                 </span>
               </div>
             </div>

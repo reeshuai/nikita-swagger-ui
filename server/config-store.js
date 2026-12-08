@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises'
 import path from 'node:path'
-import { normalizeConfig } from '../shared/config.js'
+import { CONFIG_PROPERTY_VERSION, normalizeConfig } from '../shared/config.js'
 import { createAdminAccount, createDefaultConfig } from './default-config.js'
-import { normalizeStoredConfig } from './config.js'
+import { upgradeConfig } from './config.js'
 
 function snapshot(config) {
   return {
@@ -36,14 +36,18 @@ export class ConfigStore {
     }
     const stored = JSON.parse(await readFile(this.file, 'utf8'))
     const missingAccount = !Object.hasOwn(stored, 'adminAccount')
-    const missingProxyTimeout = !Object.hasOwn(stored, 'proxyTimeoutMs')
-    const missingTryPanel = !Object.hasOwn(stored, 'enableTryPanel')
+    const missingPropertyVersion = stored.configPropertyVersion !== CONFIG_PROPERTY_VERSION
+    const missingAllowLogin = !Object.hasOwn(stored, 'allowLogin')
+    const missingLastSavedAt = !Object.hasOwn(stored, 'lastSavedAt')
+    const hasLegacyConnectionSettings = ['mode', 'proxyTimeoutMs', 'enableTryPanel'].some(key => Object.hasOwn(stored, key))
+    const needsServiceConnectionSettings = (stored.spes ?? stored.specs)?.some(entry => entry &&
+      ['mode', 'proxyTimeoutMs', 'enableTryPanel'].some(key => !Object.hasOwn(entry, key)))
     const missingLogoText = !Object.hasOwn(stored, 'logoText')
     const hasLegacyServiceFields = (stored.spes ?? stored.specs)?.some(entry => entry && (
       Object.hasOwn(entry, 'baseUrl') || Object.hasOwn(entry, 'swaggerJsonPath')
     ))
-    if (missingAccount || missingProxyTimeout || missingTryPanel || missingLogoText || hasLegacyServiceFields) {
-      await this.save({ ...stored, adminAccount: missingAccount ? createAdminAccount() : stored.adminAccount })
+    if (missingAccount || missingPropertyVersion || missingAllowLogin || missingLastSavedAt || hasLegacyConnectionSettings || needsServiceConnectionSettings || missingLogoText || hasLegacyServiceFields) {
+      await this.save({ ...upgradeConfig(stored), adminAccount: missingAccount ? createAdminAccount() : stored.adminAccount })
     }
     const config = await this.get()
     if (created) {
@@ -56,7 +60,7 @@ export class ConfigStore {
 
   async get() {
     await this.#pending
-    return normalizeStoredConfig(JSON.parse(await readFile(this.file, 'utf8')))
+    return upgradeConfig(JSON.parse(await readFile(this.file, 'utf8')))
   }
 
   async snapshot() {
@@ -64,15 +68,20 @@ export class ConfigStore {
   }
 
   save(input, expectedRevision) {
-    const settings = normalizeStoredConfig(input)
+    const settings = upgradeConfig(input)
     const operation = this.#pending.then(async () => {
-      const current = normalizeStoredConfig(JSON.parse(await readFile(this.file, 'utf8')))
+      const current = upgradeConfig(JSON.parse(await readFile(this.file, 'utf8')))
       if (expectedRevision && expectedRevision !== snapshot(current).revision) {
         const error = new Error('配置已被其他页面修改，请重新加载后再保存。')
         error.status = 409
         throw error
       }
-      const config = { ...current, ...settings }
+      const config = {
+        ...current,
+        ...settings,
+        allowLogin: Object.hasOwn(input, 'allowLogin') ? settings.allowLogin : current.allowLogin,
+        lastSavedAt: new Date().toISOString(),
+      }
       const content = `${JSON.stringify(config, null, 2)}\n`
       const temporary = path.join(path.dirname(this.file), `.${path.basename(this.file)}.${randomUUID()}.tmp`)
       let file
