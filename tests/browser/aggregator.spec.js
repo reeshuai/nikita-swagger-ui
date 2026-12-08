@@ -315,6 +315,20 @@ test('switches Swagger 2/3 sources and isolates parameters, headers and tokens',
   expect(errors).toEqual([])
 })
 
+test('workspace action controls the test panel without adding a divider toggle', async ({ page }) => {
+  await page.goto('/')
+  const tryPanel = page.locator('.try-panel')
+  const workspaceToggle = page.locator('.workspace-service').getByRole('button', { name: '收起测试面板', exact: true })
+  await expect(page.locator('.try-panel-split-toggle')).toHaveCount(0)
+  await workspaceToggle.click()
+  await expect(tryPanel).toBeHidden()
+  const expandToggle = page.locator('.workspace-service').getByRole('button', { name: '展开测试面板', exact: true })
+  await expect(expandToggle).toHaveAttribute('aria-expanded', 'false')
+  await expandToggle.click()
+  await expect(tryPanel).toBeVisible()
+  await expect(page.locator('.workspace-service').getByRole('button', { name: '收起测试面板', exact: true })).toHaveAttribute('aria-expanded', 'true')
+})
+
 test('response display height can be resized and is restored from local storage', async ({ page }) => {
   await page.route(/\/api\/aggregator\/specs\/visa-api\/request/, route => route.fulfill({
     status: 200,
