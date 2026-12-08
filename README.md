@@ -76,7 +76,7 @@ Example:
 ```
 
 - `spes`: service list (`specs` is also accepted). Each service needs a unique `id`, a display `name`, and either `swaggerJsonUrl` or an uploaded Swagger JSON file.
-- `configPropertyVersion`: configuration schema version, currently `v2.0`. Unversioned and `v1.0` configurations are migrated at startup, moving the previous `apiBaseUrl` into the first environment's `apiBaseUrls` entry while preserving other settings and admin credentials.
+- `configPropertyVersion`: configuration schema version, currently `v2.0`. Unversioned and `v1.0` configurations are migrated at startup. The global defaults provide four environments (`dev`, `stg`, `prod`, `local`); each legacy service gets only one `apiBaseUrls` entry containing its previous `apiBaseUrl` under the first environment. Empty entries for the other environments are not generated. Other settings and admin credentials are preserved.
 - `allowLogin`: whether admin login is allowed; defaults to `true`. When `false`, admin configuration reads, saves, and Swagger file uploads are rejected. Re-enable it by editing the configuration file manually.
 - `lastSavedAt`: the time the configuration file was last saved, automatically written as an ISO 8601 timestamp.
 - `apiEnvs`: available environment names, defaulting to `["dev", "stg", "prod", "local"]`. Add, rename, or remove environments in the admin page. Names must be unique regardless of case.

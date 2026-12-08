@@ -76,7 +76,7 @@ npm start
 ```
 
 - `spes`：服务列表，也接受 `specs` 作为别名。每个服务需要唯一的 `id`、显示名称 `name`，并填写 `swaggerJsonUrl` 或上传 Swagger JSON 文件。
-- `configPropertyVersion`：配置结构版本，当前为 `v2.0`。启动时自动升级未标版本及 `v1.0` 配置，将原 `apiBaseUrl` 放入第一个环境的 `apiBaseUrls`，其他设置和管理凭据保留。
+- `configPropertyVersion`：配置结构版本，当前为 `v2.0`。启动时自动升级未标版本及 `v1.0` 配置。全局默认提供 `dev`、`stg`、`prod`、`local` 四个环境；每个旧服务仅将原 `apiBaseUrl` 迁移为第一个环境的一条 `apiBaseUrls` 地址，不为其他环境生成空地址配置。其他设置和管理凭据保留。
 - `allowLogin`：是否允许管理页登录，默认 `true`。设为 `false` 后，管理配置读取、保存和 Swagger 文件上传都会被拒绝；需要手动修改配置文件再重新启用。
 - `lastSavedAt`：配置文件最近一次保存时间，由服务自动写入 ISO 8601 时间戳，不需要手动维护。
 - `apiEnvs`：全局可选环境名称数组，默认 `["dev", "stg", "prod", "local"]`。管理页支持添加、重命名和删除，不提供排序。环境名不区分大小写判重。
