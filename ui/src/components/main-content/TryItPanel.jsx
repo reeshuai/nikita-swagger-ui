@@ -37,6 +37,7 @@ function TryItPanel({
   method,
   path,
   op,
+  apiEnv,
   apiBaseUrl,
   requestBodySchema,
   multipartSchema,
@@ -257,7 +258,7 @@ function TryItPanel({
       )}
 
       {/* Send Button */}
-      <button className="send-btn" onClick={onSendRequest} disabled={loading}>
+      <button className="send-btn" onClick={onSendRequest} disabled={loading || !apiBaseUrl} title={!apiBaseUrl ? `环境 ${apiEnv} 尚未配置接口请求地址` : undefined}>
         <SendIcon className="send-icon" />
         {loading ? 'sending...' : 'send request'}
       </button>

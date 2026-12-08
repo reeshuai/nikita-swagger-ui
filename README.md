@@ -32,7 +32,7 @@ The server hosts the UI, admin API, and upstream proxy on the same port.
 
 ## Configuration
 
-The default configuration file is `data/swagger-config.json`. If it does not exist, the server creates it with sample services, a randomly generated admin account, and an admin token. On startup, legacy global connection mode, proxy timeout, and test-panel settings are migrated to each service. Legacy `baseUrl` values become `apiBaseUrl`, and `baseUrl` plus `swaggerJsonPath` becomes a complete `swaggerJsonUrl`. A legacy `swagger-config.json` in the project root is copied to `data/` on first startup when applicable.
+The default configuration file is `data/swagger-config.json`. If it does not exist, the server creates it with sample services, a randomly generated admin account, and an admin token. On startup, legacy global connection mode, proxy timeout, and test-panel settings are migrated to each service. Legacy `baseUrl` and `apiBaseUrl` values become the first environment in `apiBaseUrls`, and `baseUrl` plus `swaggerJsonPath` becomes a complete `swaggerJsonUrl`. A legacy `swagger-config.json` in the project root is copied to `data/` on first startup when applicable.
 
 Set `SWAGGER_CONFIG` to use a different file:
 
@@ -45,7 +45,8 @@ Example:
 
 ```json
 {
-  "configPropertyVersion": "v1.0",
+  "configPropertyVersion": "v2.0",
+  "apiEnvs": ["dev", "stg", "prod", "local"],
   "allowLogin": true,
   "lastSavedAt": "2026-12-08T02:06:08.499Z",
   "isShowLogo": false,
@@ -59,7 +60,12 @@ Example:
     {
       "id": "orders",
       "name": "Orders API",
-      "apiBaseUrl": "https://api.example.com/gateway",
+      "apiBaseUrls": {
+        "dev": "https://dev-api.example.com/gateway",
+        "stg": "https://stg-api.example.com/gateway",
+        "prod": "https://api.example.com/gateway",
+        "local": "http://localhost:8080"
+      },
       "swaggerJsonUrl": "https://docs.example.com/swagger/v1/swagger.json",
       "mode": "direct",
       "proxyTimeoutMs": 15000,
@@ -70,14 +76,15 @@ Example:
 ```
 
 - `spes`: service list (`specs` is also accepted). Each service needs a unique `id`, a display `name`, and either `swaggerJsonUrl` or an uploaded Swagger JSON file.
-- `configPropertyVersion`: configuration schema version, currently `v1.0`. On startup, unversioned legacy configurations are upgraded through the version migration pipeline; future schema changes can add sequential migration steps.
+- `configPropertyVersion`: configuration schema version, currently `v2.0`. Unversioned and `v1.0` configurations are migrated at startup, moving the previous `apiBaseUrl` into the first environment's `apiBaseUrls` entry while preserving other settings and admin credentials.
 - `allowLogin`: whether admin login is allowed; defaults to `true`. When `false`, admin configuration reads, saves, and Swagger file uploads are rejected. Re-enable it by editing the configuration file manually.
 - `lastSavedAt`: the time the configuration file was last saved, automatically written as an ISO 8601 timestamp.
-- `apiBaseUrl`: the absolute HTTP(S) server address used for API test requests, including any path prefix. It may be empty; a service without it cannot enable the test panel and the backend rejects its proxy requests. OpenAPI `servers` and Swagger 2.0 host/basePath values do not override this setting.
-- `swaggerJsonUrl`: the complete HTTP(S) URL of the remote Swagger/OpenAPI JSON document. It can include query parameters and use a different server or path from `apiBaseUrl`. The admin page lets you select either URL or file as the active source while retaining the other source. Uploaded documents are stored under `swagger-json/` beside the configuration file; `swaggerJsonSource` selects the active source, while `swaggerJsonFileId` and `swaggerJsonFileName` retain the uploaded file. After a successful config save, old uploaded files no longer referenced by any service are removed automatically.
+- `apiEnvs`: available environment names, defaulting to `["dev", "stg", "prod", "local"]`. Add, rename, or remove environments in the admin page. Names must be unique regardless of case.
+- `apiBaseUrls`: each service's absolute HTTP(S) API addresses keyed by environment name. Use **＋ Add address** to select an environment and enter its address; remove addresses or drag their handles to reorder them independently within each service. Service cards also have drag handles and retain their up/down buttons. Focus a handle and use arrow keys to reorder with the keyboard. Save configuration to apply the order. Addresses can include path prefixes or be empty. The workspace selector shows only environments with configured addresses, in service address order. Selections are remembered locally; if unavailable, the first configured address is selected. Testing is disabled when all addresses are empty. Switching environments updates the displayed and copied address and generated request code, keeps input parameters, and clears the previous response. OpenAPI `servers` and Swagger 2.0 host/basePath values do not override this setting.
+- `swaggerJsonUrl`: the complete HTTP(S) URL of the remote Swagger/OpenAPI JSON document. It can include query parameters and use a different server or path from the environment-specific API addresses. The admin page lets you select either URL or file as the active source while retaining the other source. Uploaded documents are stored under `swagger-json/` beside the configuration file; `swaggerJsonSource` selects the active source, while `swaggerJsonFileId` and `swaggerJsonFileName` retain the uploaded file. After a successful config save, old uploaded files no longer referenced by any service are removed automatically.
 - `mode`: each service's connection mode, `proxy` or `direct`; defaults to `direct`.
 - `proxyTimeoutMs`: per-service upstream proxy timeout in milliseconds, from `1` to `2147483647`; defaults to `15000` for proxied document and API requests.
-- `enableTryPanel`: whether to enable API testing for this service; defaults to `true` and is forced to `false` when `apiBaseUrl` is empty. When disabled, the backend rejects all `/api/aggregator/specs/:id/request` requests for that service.
+- `enableTryPanel`: whether to enable API testing for this service; defaults to `true` and is forced to `false` when all environment addresses in `apiBaseUrls` are empty. When disabled, the backend rejects all `/api/aggregator/specs/:id/request` requests for that service.
 - `isShowLogo`: whether to show the logo row in the documentation sidebar; defaults to `false`.
 - `logoText`: logo text in the documentation sidebar and admin header, and the browser tab title on both pages; defaults to `"Swagger Aggregator"`. The tab title also applies when the logo is hidden. Set it under appearance settings in `/admin`. Accepts 1 to 100 characters on a single line.
 - `sidebarMaxWidth`: maximum resizable sidebar width; defaults to `"900px"` and has a minimum of `260px`.
@@ -87,14 +94,18 @@ Example:
 - `adminAccount`: admin login account, generated once as `admin` followed by five random digits (including leading zeros). It remains unchanged across restarts. Newly generated accounts are printed to the console after saving. Read or edit it in the configuration file; colons, line breaks, and blank accounts are not accepted.
 - `adminToken`: admin password. A random token is generated when the default configuration is created and printed to the console after saving. Existing credentials are not printed again on restart. Setting it to an empty string disables admin authentication.
 
-The `/admin` page requires both account and password when authentication is enabled. It supports both form-based and JSON configuration editing. Changes are validated and saved immediately without restarting the server. The browser synchronizes configuration changes automatically. Authentication reads `adminAccount` and `adminToken` from the configuration file. Both credentials are excluded from configuration API responses and are preserved when saving UI settings. The login credentials stay in page memory and are cleared on logout or reload.
+The `/admin` page requires both account and password when authentication is enabled. Login creates a server session with an HttpOnly, SameSite=Strict cookie, keeping the user signed in across page refreshes for up to 12 hours. Logout, credential changes, and server restarts invalidate sessions. HTTPS, including a reverse proxy sending `X-Forwarded-Proto: https`, enables Secure cookies. Account names and passwords are never written to browser storage; existing Basic authentication for admin API clients remains supported. The page supports form-based and JSON configuration editing. Changes are validated and saved immediately without restarting the server, and the browser synchronizes configuration changes automatically. Authentication reads `adminAccount` and `adminToken` from the configuration file. Both credentials are excluded from configuration API responses and are preserved when saving UI settings.
+
+Add and edit services in the side drawer. Confirm a service to update the list, then select **Save configuration** to persist it. Cancel, Escape, or closing the drawer discards the current service draft. The main list shows service summaries and supports sorting; environment addresses and Swagger JSON uploads are edited inside the drawer.
+
+Unsaved settings, JSON edits, and service drafts trigger a browser confirmation when leaving, refreshing, or closing the admin page. Reloading configuration and logging out also require confirmation before discarding changes.
 
 ### Connection modes
 
 - `proxy`: the Node.js server fetches API documents and forwards test requests. The host/container running Node.js must be able to reach upstream services.
 - `direct`: the browser connects to upstream services. They must be reachable from the user's browser and allow cross-origin requests.
 
-Both modes read documents from the configured source (a remote URL or an uploaded local file) and use `apiBaseUrl` for test requests. Swagger 2.0 documents are upgraded to OpenAPI 3.0. In proxy mode, API requests are restricted to the origin of that service's `apiBaseUrl`; remote documents are fetched only from their configured URL.
+Both modes read documents from the configured source (a remote URL or an uploaded local file) and use the selected environment in `apiBaseUrls` for test requests. Swagger 2.0 documents are upgraded to OpenAPI 3.0. In proxy mode, API requests are restricted to the configured origins in that service's `apiBaseUrls`; remote documents are fetched only from their configured URL.
 
 Proxied GET/HEAD API responses retain upstream cache headers and validators such as `ETag`, allowing the browser to revalidate cached responses with `If-None-Match` and reuse the body after a `304`. Cache entries vary by Authorization. Configuration, document fetches, and API writes remain `no-store`.
 

@@ -37,6 +37,7 @@ export class ConfigStore {
     const stored = JSON.parse(await readFile(this.file, 'utf8'))
     const missingAccount = !Object.hasOwn(stored, 'adminAccount')
     const missingPropertyVersion = stored.configPropertyVersion !== CONFIG_PROPERTY_VERSION
+    const missingApiEnvs = !Object.hasOwn(stored, 'apiEnvs')
     const missingAllowLogin = !Object.hasOwn(stored, 'allowLogin')
     const missingLastSavedAt = !Object.hasOwn(stored, 'lastSavedAt')
     const hasLegacyConnectionSettings = ['mode', 'proxyTimeoutMs', 'enableTryPanel'].some(key => Object.hasOwn(stored, key))
@@ -44,9 +45,9 @@ export class ConfigStore {
       ['mode', 'proxyTimeoutMs', 'enableTryPanel'].some(key => !Object.hasOwn(entry, key)))
     const missingLogoText = !Object.hasOwn(stored, 'logoText')
     const hasLegacyServiceFields = (stored.spes ?? stored.specs)?.some(entry => entry && (
-      Object.hasOwn(entry, 'baseUrl') || Object.hasOwn(entry, 'swaggerJsonPath')
+      Object.hasOwn(entry, 'baseUrl') || Object.hasOwn(entry, 'swaggerJsonPath') || Object.hasOwn(entry, 'apiBaseUrl') || !Object.hasOwn(entry, 'apiBaseUrls')
     ))
-    if (missingAccount || missingPropertyVersion || missingAllowLogin || missingLastSavedAt || hasLegacyConnectionSettings || needsServiceConnectionSettings || missingLogoText || hasLegacyServiceFields) {
+    if (missingAccount || missingPropertyVersion || missingApiEnvs || missingAllowLogin || missingLastSavedAt || hasLegacyConnectionSettings || needsServiceConnectionSettings || missingLogoText || hasLegacyServiceFields) {
       await this.save({ ...upgradeConfig(stored), adminAccount: missingAccount ? createAdminAccount() : stored.adminAccount })
     }
     const config = await this.get()

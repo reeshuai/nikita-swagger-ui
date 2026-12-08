@@ -44,11 +44,15 @@ export function normalizeStoredConfig(input) {
 }
 
 function migrateLegacyConfigToV1(input) {
-  return normalizeStoredConfig({ ...input, configPropertyVersion: CONFIG_PROPERTY_VERSION })
+  return { ...input, configPropertyVersion: 'v1.0' }
 }
 
-// Add a new entry here for each future schema version (for example, v1.0 -> v1.1).
-const CONFIG_MIGRATIONS = { legacy: migrateLegacyConfigToV1 }
+function migrateConfigToV2(input) {
+  return { ...input, configPropertyVersion: 'v2.0' }
+}
+
+// Config migrations preserve the first environment as the previous single API base URL.
+const CONFIG_MIGRATIONS = { legacy: migrateLegacyConfigToV1, 'v1.0': migrateConfigToV2 }
 
 export function upgradeConfig(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Configuration must be an object')

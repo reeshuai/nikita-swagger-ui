@@ -32,7 +32,7 @@ Node.js 会在同一个端口提供前端、管理 API 和上游代理服务。
 
 ## 配置
 
-默认配置文件为 `data/swagger-config.json`。文件不存在时，服务会创建包含示例服务的配置，并生成随机管理账号和口令。启动时会把旧配置中的全局连接模式、代理超时和测试面板设置迁移到各服务；旧服务的 `baseUrl` 会迁移为 `apiBaseUrl`，旧的 `baseUrl + swaggerJsonPath` 会拼接为完整的 `swaggerJsonUrl`。符合条件时，首次启动会将项目根目录中的旧版 `swagger-config.json` 复制到 `data/`。
+默认配置文件为 `data/swagger-config.json`。文件不存在时，服务会创建包含示例服务的配置，并生成随机管理账号和口令。启动时会把旧配置中的全局连接模式、代理超时和测试面板设置迁移到各服务；旧服务的 `baseUrl`、`apiBaseUrl` 会迁移为第一个环境对应的 `apiBaseUrls` 地址，旧的 `baseUrl + swaggerJsonPath` 会拼接为完整的 `swaggerJsonUrl`。符合条件时，首次启动会将项目根目录中的旧版 `swagger-config.json` 复制到 `data/`。
 
 可以通过 `SWAGGER_CONFIG` 指定其他配置文件：
 
@@ -45,7 +45,8 @@ npm start
 
 ```json
 {
-  "configPropertyVersion": "v1.0",
+  "configPropertyVersion": "v2.0",
+  "apiEnvs": ["dev", "stg", "prod", "local"],
   "allowLogin": true,
   "lastSavedAt": "2026-12-08T02:06:08.499Z",
   "isShowLogo": false,
@@ -59,7 +60,12 @@ npm start
     {
       "id": "orders",
       "name": "订单 API",
-      "apiBaseUrl": "https://api.example.com/gateway",
+      "apiBaseUrls": {
+        "dev": "https://dev-api.example.com/gateway",
+        "stg": "https://stg-api.example.com/gateway",
+        "prod": "https://api.example.com/gateway",
+        "local": "http://localhost:8080"
+      },
       "swaggerJsonUrl": "https://docs.example.com/swagger/v1/swagger.json",
       "mode": "direct",
       "proxyTimeoutMs": 15000,
@@ -70,14 +76,15 @@ npm start
 ```
 
 - `spes`：服务列表，也接受 `specs` 作为别名。每个服务需要唯一的 `id`、显示名称 `name`，并填写 `swaggerJsonUrl` 或上传 Swagger JSON 文件。
-- `configPropertyVersion`：配置结构版本。当前为 `v1.0`；服务启动时会将未标版本的旧配置通过版本迁移升级，未来结构变化会按版本逐步迁移。
+- `configPropertyVersion`：配置结构版本，当前为 `v2.0`。启动时自动升级未标版本及 `v1.0` 配置，将原 `apiBaseUrl` 放入第一个环境的 `apiBaseUrls`，其他设置和管理凭据保留。
 - `allowLogin`：是否允许管理页登录，默认 `true`。设为 `false` 后，管理配置读取、保存和 Swagger 文件上传都会被拒绝；需要手动修改配置文件再重新启用。
 - `lastSavedAt`：配置文件最近一次保存时间，由服务自动写入 ISO 8601 时间戳，不需要手动维护。
-- `apiBaseUrl`：发送接口调试请求的绝对 HTTP(S) 服务器地址，可包含路径前缀，也可留空。留空时该服务的测试面板不可启用，后端也会拒绝代理请求。OpenAPI 的 `servers` 和 Swagger 2.0 的 host/basePath 均不会覆盖此配置。
-- `swaggerJsonUrl`：远程 Swagger / OpenAPI JSON 文档的完整 HTTP(S) 地址，可带查询参数，也可与 `apiBaseUrl` 使用不同的服务器或路径。管理页可在 URL 和文件来源间单选切换，但会保留另一来源内容；上传文件保存在配置文件旁的 `swagger-json/` 目录，配置使用 `swaggerJsonSource` 指定当前来源，并保留 `swaggerJsonFileId` 和 `swaggerJsonFileName`。成功保存配置后，会自动删除不再被服务引用的旧上传文件。
+- `apiEnvs`：全局可选环境名称数组，默认 `["dev", "stg", "prod", "local"]`。管理页支持添加、重命名和删除，不提供排序。环境名不区分大小写判重。
+- `apiBaseUrls`：每个服务按环境名配置的绝对 HTTP(S) 接口请求地址，可包含路径前缀。通过“＋添加地址”选择环境并填写地址，每个服务的地址可通过手柄独立拖动排序或移除；服务卡片同样支持手柄拖动排序，并保留上移、下移按钮。聚焦拖动手柄后也可按方向键排序，保存配置后生效。顶部环境下拉框只显示已填写地址的环境，顺序跟随该服务的地址排序；记住用户选择，所选环境不可用时使用第一个已填写地址的环境。地址可以留空，全部为空时不可开启测试面板。切换环境会同步更新顶部地址、复制内容和请求代码，保留输入参数并清空旧响应。OpenAPI 的 `servers` 和 Swagger 2.0 的 host/basePath 均不会覆盖此配置。
+- `swaggerJsonUrl`：远程 Swagger / OpenAPI JSON 文档的完整 HTTP(S) 地址，可带查询参数，也可与各环境的接口请求地址使用不同的服务器或路径。管理页可在 URL 和文件来源间单选切换，但会保留另一来源内容；上传文件保存在配置文件旁的 `swagger-json/` 目录，配置使用 `swaggerJsonSource` 指定当前来源，并保留 `swaggerJsonFileId` 和 `swaggerJsonFileName`。成功保存配置后，会自动删除不再被服务引用的旧上传文件。
 - `mode`：每个服务的连接模式，可选 `proxy` 或 `direct`，默认 `direct`。
 - `proxyTimeoutMs`：该服务的代理请求超时时间，单位毫秒，支持 `1` 到 `2147483647` 的整数，默认 `15000`，用于代理模式的文档读取和接口请求。
-- `enableTryPanel`：是否启用该服务的测试面板，默认 `true`；接口请求地址为空时强制为 `false`。关闭后后端拒绝该服务所有 `/api/aggregator/specs/:id/request` 请求。
+- `enableTryPanel`：是否启用该服务的测试面板，默认 `true`；所有环境的接口请求地址均为空时强制为 `false`。关闭后后端拒绝该服务所有 `/api/aggregator/specs/:id/request` 请求。
 - `isShowLogo`：是否显示文档侧栏中的 Logo 行，默认 `false`。
 - `logoText`：文档侧栏、管理页顶部的 Logo 文字，以及两个页面的浏览器标签页标题；隐藏 Logo 时也会应用标签页标题。默认 `"Swagger Aggregator"`，可在 `/admin` 的“界面设置”中修改。支持 1 到 100 个字符，不允许空白内容或换行。
 - `sidebarMaxWidth`：可拖动侧栏的最大宽度，默认 `"900px"`，最小为 `260px`。
@@ -87,14 +94,18 @@ npm start
 - `adminAccount`：管理登录账号，默认一次性生成 `admin` 加五位随机数字（允许前导零），重启后保持不变。新生成的账号会在成功保存后输出到控制台。可在配置文件中查看或修改；不允许空白账号、冒号或换行符。
 - `adminToken`：管理口令。创建默认配置时会生成随机口令，成功保存后输出到控制台；重启时不会重复输出已有凭据。设为空字符串可关闭管理认证。
 
-开启认证时，`/admin` 需要同时输入管理账号和口令。管理页支持表单和 JSON 两种配置编辑方式，保存前会校验配置，成功后立即写入文件并生效，无需重启服务；浏览器中的配置也会自动同步。认证统一读取配置文件中的 `adminAccount` 和 `adminToken`。配置接口不会返回账号和口令，管理页保存其他设置时会保留它们。登录凭据仅保存在页面内存中，退出或刷新后清除。
+开启认证时，`/admin` 需要同时输入管理账号和口令。登录成功后使用后端会话和 HttpOnly、SameSite=Strict Cookie，刷新页面会保持登录；会话有效期为 12 小时，退出登录、修改管理凭据或服务重启后需要重新登录。HTTPS（含代理传入 `X-Forwarded-Proto: https`）会设置 Secure Cookie。账号和口令不写入浏览器本地存储；兼容管理接口原有的 Basic 认证调用。管理页支持表单和 JSON 两种配置编辑方式，保存前会校验配置，成功后立即写入文件并生效，无需重启服务；浏览器中的配置也会自动同步。认证统一读取配置文件中的 `adminAccount` 和 `adminToken`。配置接口不会返回账号和口令，管理页保存其他设置时会保留它们。
+
+服务新增和编辑通过侧边抽屉进行。点击“确认服务”将修改应用到列表，再点击“保存配置”持久保存。取消、按 Escape 或关闭抽屉会丢弃当前服务草稿。主列表展示服务概览并支持排序，环境地址和 Swagger JSON 上传在抽屉内编辑。
+
+存在未保存的配置、JSON 或服务草稿时，离开、刷新或关闭管理页会弹出浏览器确认；重新加载配置和退出登录也会先确认，避免丢失修改。
 
 ### 连接模式
 
 - `proxy`：由 Node.js 服务获取 API 文档并转发调试请求。运行 Node.js 的主机或容器必须能够访问上游服务。
 - `direct`：由用户浏览器直接访问上游服务；上游地址必须能从浏览器访问，并允许跨域请求。
 
-两种模式均通过配置的文档来源读取文档（远程地址或已上传的本地文件），通过 `apiBaseUrl` 发送接口调试请求。Swagger 2.0 文档会升级为 OpenAPI 3.0。代理模式的接口请求只允许访问该服务 `apiBaseUrl` 所在的源站；远程文档服务器仅通过配置的文档地址读取。
+两种模式均通过配置的文档来源读取文档（远程地址或已上传的本地文件），通过 `apiBaseUrls` 中当前所选环境的地址发送接口调试请求。Swagger 2.0 文档会升级为 OpenAPI 3.0。代理模式的接口请求只允许访问该服务 `apiBaseUrls` 配置的源站；远程文档服务器仅通过配置的文档地址读取。
 
 代理模式的 GET/HEAD 接口响应保留上游缓存策略和 `ETag` 等校验头，浏览器可自动携带 `If-None-Match` 校验缓存，并在上游返回 `304` 后复用响应正文。缓存按 Authorization 区分。配置接口、文档读取及接口写入请求仍使用 `no-store`。
 

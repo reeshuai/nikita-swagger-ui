@@ -306,7 +306,7 @@ test('switches Swagger 2/3 sources and isolates parameters, headers and tokens',
   await page.getByRole('button', { name: 'send request', exact: true }).click()
   await expect(page.locator('.response-display')).toContainText('/items/product-id')
   await expect(page.locator('.response-display')).not.toContainText('visa-token')
-  await expect(page.locator('.code-box')).toContainText(`${baseline.spes[1].apiBaseUrl}/items/product-id`)
+  await expect(page.locator('.code-box')).toContainText(`${baseline.spes[1].apiBaseUrls.dev}/items/product-id`)
   await selectService(page, 'visa-api')
   await expect(page.getByRole('textbox', { name: 'path id', exact: true })).toHaveValue('visa-id')
   await expect(page.getByRole('textbox', { name: 'query q', exact: true })).toHaveValue('visa query')
@@ -337,9 +337,11 @@ test('response display height can be resized and is restored from local storage'
   }))
   await page.goto('/')
   const box = page.locator('.response-display-box')
+  await page.getByLabel('path id', { exact: true }).fill('resize')
   await page.getByRole('button', { name: 'send request', exact: true }).click()
   await expect(page.locator('.response-display .status-badge')).toContainText('200')
   await expect.poll(() => box.evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1)
+  await box.scrollIntoViewIfNeeded()
   const initial = await box.boundingBox()
   await page.mouse.move(initial.x + initial.width - 4, initial.y + initial.height - 4)
   await page.mouse.down()
@@ -360,6 +362,7 @@ test('expanded response viewer fills the viewport and shows the complete truncat
     body: JSON.stringify({ payload: 'x'.repeat(36000), final: finalMarker }),
   }))
   await page.goto('/')
+  await page.getByLabel('path id', { exact: true }).fill('expanded')
   await page.getByRole('button', { name: 'send request', exact: true }).click()
   await expect(page.locator('.response-preview-notice')).toContainText('仅预览部分响应')
   await expect(page.locator('.response-display-box code')).not.toContainText(finalMarker)
@@ -377,7 +380,7 @@ test('expanded response viewer fills the viewport and shows the complete truncat
 })
 
 test('proxy API requests reuse ETags and cached bodies while isolating tokens and URLs', async ({ page, request }) => {
-  const observations = async () => (await (await request.get(`${baseline.spes[0].apiBaseUrl}/__cache-requests`)).json())
+  const observations = async () => (await (await request.get(`${baseline.spes[0].apiBaseUrls.dev}/__cache-requests`)).json())
   const initial = (await observations()).length
   const send = async count => {
     await page.getByRole('button', { name: 'send request', exact: true }).click()
@@ -472,11 +475,183 @@ test('retries a failed initial configuration request without starting a polling 
   expect(configRequests).toBe(2)
 })
 
+async function openServiceEditor(page, index = 1) {
+  await page.getByRole('button', { name: `编辑服务 ${index}`, exact: true }).click()
+  await expect(page.getByRole('dialog', { name: '编辑服务', exact: true })).toBeVisible()
+}
+
+async function confirmServiceEditor(page) {
+  await page.getByRole('button', { name: '确认服务', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+}
+
+async function saveAdminConfig(page) {
+  if (await page.getByRole('dialog').count()) await confirmServiceEditor(page)
+  await page.getByRole('button', { name: '保存配置', exact: true }).click()
+}
+
+test('admin warns before leaving unsaved form settings and stops warning after a successful save', async ({ page }) => {
+  await page.goto('/admin')
+  await page.getByLabel('Logo 文字', { exact: true }).fill('Unsaved configuration')
+  await page.getByRole('navigation', { name: '配置导航' }).getByRole('link', { name: '服务配置', exact: true }).click()
+  const prompt = page.waitForEvent('dialog')
+  const navigation = page.getByRole('link', { name: '接口文档', exact: true }).click()
+  const dialog = await prompt
+  expect(dialog.type()).toBe('beforeunload')
+  await dialog.dismiss()
+  await navigation
+  await expect(page).toHaveURL(/\/admin/)
+  await expect(page.getByLabel('Logo 文字', { exact: true })).toHaveValue('Unsaved configuration')
+  await saveAdminConfig(page)
+  await expect(page.getByRole('status')).toHaveText('配置已保存并生效')
+  const prompts = []
+  page.on('dialog', async dialog => { prompts.push(dialog.type()); await dialog.accept() })
+  await page.getByRole('link', { name: '接口文档', exact: true }).click()
+  await expect(page).toHaveURL(url => url.pathname === '/')
+  expect(prompts).toEqual([])
+})
+
+test('admin protects invalid JSON on browser refresh and confirms discarding it', async ({ page }) => {
+  await page.goto('/admin')
+  await page.getByRole('tab', { name: 'JSON', exact: true }).click()
+  await page.getByLabel('JSON 配置', { exact: true }).fill('{invalid draft')
+  let prompt = page.waitForEvent('dialog')
+  await page.evaluate(() => { setTimeout(() => window.location.reload(), 0) })
+  let dialog = await prompt
+  expect(dialog.type()).toBe('beforeunload')
+  await dialog.dismiss()
+  await expect(page.getByLabel('JSON 配置', { exact: true })).toHaveValue('{invalid draft')
+  prompt = page.waitForEvent('dialog')
+  await page.evaluate(() => { setTimeout(() => window.location.reload(), 0) })
+  dialog = await prompt
+  await dialog.accept()
+  await expect(page.locator('.admin-service-card-title code').first()).toHaveText(baseline.spes[0].id)
+  await expect(page.getByLabel('JSON 配置', { exact: true })).toHaveCount(0)
+})
+
+test('admin protects unconfirmed drawer edits and pending environment names while allowing discarded drafts', async ({ page }) => {
+  await page.goto('/admin')
+  await openServiceEditor(page)
+  await page.getByLabel('显示名称 1', { exact: true }).fill('Unconfirmed drawer draft')
+  let prompt = page.waitForEvent('dialog')
+  await page.evaluate(() => { setTimeout(() => window.location.assign('/'), 0) })
+  let dialog = await prompt
+  expect(dialog.type()).toBe('beforeunload')
+  await dialog.dismiss()
+  await expect(page.getByLabel('显示名称 1', { exact: true })).toHaveValue('Unconfirmed drawer draft')
+  await page.getByRole('button', { name: '取消', exact: true }).click()
+  await page.getByLabel('新 API 环境名称', { exact: true }).fill('pending-env')
+  prompt = page.waitForEvent('dialog')
+  const reload = page.getByRole('button', { name: '重新加载', exact: true }).click()
+  dialog = await prompt
+  expect(dialog.type()).toBe('confirm')
+  expect(dialog.message()).toContain('未保存的配置')
+  await dialog.dismiss()
+  await reload
+  await expect(page.getByLabel('新 API 环境名称', { exact: true })).toHaveValue('pending-env')
+  await page.getByLabel('新 API 环境名称', { exact: true }).fill('')
+  const prompts = []
+  page.on('dialog', async dialog => { prompts.push(dialog.type()); await dialog.accept() })
+  await page.getByRole('link', { name: '接口文档', exact: true }).click()
+  await expect(page).toHaveURL(url => url.pathname === '/')
+  expect(prompts).toEqual([])
+})
+
+test('service drawer isolates drafts, cancels new services and validates IDs before confirmation', async ({ page, request }) => {
+  await page.goto('/admin')
+  const cards = page.locator('.admin-service-row')
+  await expect(cards).toHaveCount(baseline.spes.length)
+  await expect(page.getByLabel('显示名称 1', { exact: true })).toHaveCount(0)
+  await openServiceEditor(page)
+  await page.getByLabel('显示名称 1', { exact: true }).fill('Discard this draft')
+  await page.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(cards.first().locator('strong')).toHaveText(baseline.spes[0].name)
+  await expect(page.getByRole('button', { name: '编辑服务 1', exact: true })).toBeFocused()
+  await openServiceEditor(page)
+  await expect(page.getByLabel('显示名称 1', { exact: true })).toHaveValue(baseline.spes[0].name)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('body')).not.toHaveCSS('overflow', 'hidden')
+  await page.getByRole('button', { name: '添加服务', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: '新增服务', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '关闭服务抽屉', exact: true }).click()
+  await expect(cards).toHaveCount(baseline.spes.length)
+  await page.getByRole('button', { name: '添加服务', exact: true }).click()
+  const number = baseline.spes.length + 1
+  await page.getByLabel(`服务 ID ${number}`, { exact: true }).fill(baseline.spes[0].id)
+  await page.getByLabel(`显示名称 ${number}`, { exact: true }).fill('New drawer service')
+  await page.getByLabel(`Swagger JSON 地址 ${number}`, { exact: true }).fill(baseline.spes[0].swaggerJsonUrl)
+  await page.getByRole('button', { name: '确认服务', exact: true }).click()
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('服务 ID 已存在')
+  await page.getByLabel(`服务 ID ${number}`, { exact: true }).fill('drawer-service')
+  await addServiceAddress(page, 'stg', number)
+  await page.getByLabel(`接口请求地址 stg ${number}`, { exact: true }).fill('https://stg.example.com')
+  await confirmServiceEditor(page)
+  await expect(cards).toHaveCount(number)
+  expect((await (await request.get('/api/aggregator/config')).json()).spes).toHaveLength(baseline.spes.length)
+  await saveAdminConfig(page)
+  await expect(page.getByRole('status')).toHaveText('配置已保存并生效')
+  await page.reload()
+  await openServiceEditor(page, number)
+  await expect(page.getByLabel(`服务 ID ${number}`, { exact: true })).toHaveValue('drawer-service')
+  await expect(page.getByLabel(`接口请求地址 stg ${number}`, { exact: true })).toHaveValue('https://stg.example.com')
+})
+
+test('service drawer keeps controls accessible and address rows aligned across themes and screen sizes', async ({ page }) => {
+  await page.goto('/admin')
+  for (const theme of ['light', 'dark']) {
+    if (theme === 'dark') await page.getByRole('button', { name: '切换主题', exact: true }).click()
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: 780 })
+      await openServiceEditor(page)
+      await addServiceAddress(page, 'stg')
+      const dialog = page.getByRole('dialog')
+      expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBeTruthy()
+      const boxes = await dialog.locator('.admin-service-env-urls input').evaluateAll(inputs => inputs.map(input => input.getBoundingClientRect().toJSON()))
+      expect(boxes[1].y).toBeGreaterThan(boxes[0].y + boxes[0].height)
+      const row = dialog.locator('.admin-service-env-url').first()
+      const controls = await row.locator('button, label, input').evaluateAll(elements => elements.map(element => { const box = element.getBoundingClientRect(); return box.y + box.height / 2 }))
+      expect(Math.max(...controls) - Math.min(...controls)).toBeLessThan(2)
+      await page.screenshot({ path: `test-results/admin-service-drawer-${theme}-${width}.png` })
+      await expect(dialog.getByRole('button', { name: '确认服务', exact: true })).toBeInViewport()
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+    }
+  }
+})
+
+test('closing the service drawer during an upload cannot overwrite the next service draft', async ({ page }) => {
+  let releaseUpload
+  const pending = new Promise(resolve => { releaseUpload = resolve })
+  await page.route('**/admin/specs/*/swagger-json', async route => {
+    await pending
+    await route.fulfill({ json: { fileId: 'visa-api_old.json_1700000000000' } }).catch(() => {})
+  })
+  await page.goto('/admin')
+  await openServiceEditor(page)
+  await page.getByRole('radiogroup', { name: 'Swagger JSON 来源 1', exact: true }).getByRole('radio', { name: '文件', exact: true }).check()
+  const uploaded = page.waitForRequest('**/admin/specs/visa-api/swagger-json')
+  await page.getByLabel('上传 Swagger JSON 1', { exact: true }).setInputFiles({ name: 'old.json', mimeType: 'application/json', buffer: Buffer.from('{"openapi":"3.0.3"}') })
+  await uploaded
+  await expect(page.getByRole('button', { name: '上传中…', exact: true })).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await openServiceEditor(page, 2)
+  releaseUpload()
+  await expect(page.getByLabel('服务 ID 2', { exact: true })).toHaveValue(baseline.spes[1].id)
+  await expect(page.getByLabel('Swagger JSON 地址 2', { exact: true })).toHaveValue(baseline.spes[1].swaggerJsonUrl)
+  await expect(page.getByRole('dialog').getByRole('status')).toHaveCount(0)
+  await confirmServiceEditor(page)
+  await openServiceEditor(page)
+  await expect(page.getByLabel('Swagger JSON 地址 1', { exact: true })).toHaveValue(baseline.spes[0].swaggerJsonUrl)
+  await expect(page.locator('.admin-swagger-current-file')).toHaveCount(0)
+})
+
 test('admin anchors track scrolling and style headings stay visible across themes and widths', async ({ page }) => {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   await page.goto('/admin')
-  await expect(page.getByLabel('服务 ID 1', { exact: true })).toHaveValue('visa-api')
+  await expect(page.locator('.admin-service-card-title code').first()).toHaveText('visa-api')
+  await expect(page.locator('#admin-styles-title')).toContainText(`${Object.keys(baseline.styles).length} 项`)
   const nav = page.getByRole('navigation', { name: '配置导航' })
   await expect(nav.getByRole('link')).toHaveCount(4)
   for (const theme of ['light', 'dark']) {
@@ -508,6 +683,36 @@ test('admin anchors track scrolling and style headings stay visible across theme
   expect(errors).toEqual([])
 })
 
+test('admin navigation aligns every section with sticky bars when styles and service cards are collapsed', async ({ page }) => {
+  await page.goto('/admin')
+  const nav = page.getByRole('navigation', { name: '配置导航' })
+  for (const width of [1440, 1024, 390, 320]) {
+    await page.setViewportSize({ width, height: 960 })
+    for (const collapsed of [false, true]) {
+      const toggle = page.getByRole('button', { name: collapsed ? '折叠文档样式' : '展开文档样式', exact: true })
+      if (await toggle.count()) await toggle.click()
+      const cards = page.getByRole('button', { name: collapsed ? '全部收起服务卡片' : '全部展开服务卡片', exact: true })
+      if (await cards.count()) await cards.click()
+      for (const [id, label] of [['services', '服务配置'], ['logs', '日志设置'], ['styles', '文档样式'], ['appearance', '界面设置']]) {
+        const link = nav.getByRole('link', { name: label, exact: true })
+        await link.click()
+        await expect(link).toHaveAttribute('aria-current', 'location')
+        await expect.poll(async () => {
+          const toolbar = await page.locator('.admin-config > .admin-title-row').boundingBox()
+          const section = await page.locator(`#admin-${id}`).boundingBox()
+          return Math.round(section.y - toolbar.y - toolbar.height)
+        }).toBeGreaterThanOrEqual(0)
+        const toolbar = await page.locator('.admin-config > .admin-title-row').boundingBox()
+        const section = await page.locator(`#admin-${id}`).boundingBox()
+        expect(section.y - toolbar.y - toolbar.height).toBeLessThanOrEqual(13)
+      }
+    }
+  }
+  await page.getByRole('tab', { name: 'JSON', exact: true }).click()
+  await nav.getByRole('link', { name: '服务配置', exact: true }).click()
+  await expect(nav.getByRole('link', { name: '服务配置', exact: true })).toHaveAttribute('aria-current', 'location')
+})
+
 test('admin saves change the open workspace immediately and direct mode reaches the upstream', async ({ page, context }) => {
   await page.goto('/')
   await expect(page.locator('.connection-mode')).toHaveText('代理模式')
@@ -515,59 +720,215 @@ test('admin saves change the open workspace immediately and direct mode reaches 
   await admin.goto('/admin')
   await expect(admin.getByRole('heading', { name: '配置管理' })).toBeVisible()
   await expect(admin.getByLabel('服务基础地址 1', { exact: true })).toHaveCount(0)
+  await openServiceEditor(admin)
   const serviceFields = [
     admin.getByLabel('服务 ID 1', { exact: true }),
     admin.getByLabel('显示名称 1', { exact: true }),
-    admin.getByLabel('接口请求地址 1', { exact: true }),
   ]
   const fieldBoxes = await Promise.all(serviceFields.map(field => field.boundingBox()))
   expect(fieldBoxes.every(box => Math.abs(box.y - fieldBoxes[0].y) < 2)).toBeTruthy()
   await admin.getByLabel('显示名称 1', { exact: true }).fill('Updated visa service')
-  await admin.locator('.admin-service-row').first().getByRole('radio', { name: '直连模式' }).check()
-  await admin.getByRole('button', { name: '保存配置' }).click()
+  await admin.getByRole('dialog').getByRole('radio', { name: '直连模式' }).check()
+  await saveAdminConfig(admin)
   await expect(admin.getByRole('status')).toHaveText('配置已保存并生效')
   await expect(page.locator('.service-select-trigger')).toHaveText('Updated visa service')
   await expect(page.locator('.connection-mode')).toHaveText('直连模式')
   await page.getByRole('textbox', { name: 'path id', exact: true }).fill('direct-id')
-  const target = new URL(baseline.spes[0].apiBaseUrl).origin
+  const target = new URL(baseline.spes[0].apiBaseUrls.dev).origin
   expect(new URL(baseline.spes[0].swaggerJsonUrl).origin).not.toBe(target)
   const request = page.waitForRequest(`${target}/items/direct-id`)
   await page.getByRole('button', { name: 'send request', exact: true }).click()
   await request
   await expect(page.locator('.response-display')).toContainText('/items/direct-id')
   await admin.reload()
+  await openServiceEditor(admin)
   await expect(admin.getByLabel('显示名称 1', { exact: true })).toHaveValue('Updated visa service')
 })
 
 test('admin reorders complete services and persists their order in JSON and after reload', async ({ page }) => {
   await page.goto('/admin')
-  const ids = page.locator('.admin-service-row input[aria-label^="服务 ID "]')
+  const ids = page.locator('.admin-service-card-title code')
   await expect(ids).toHaveCount(baseline.spes.length)
   await expect(page.getByRole('button', { name: '上移服务 1', exact: true })).toBeDisabled()
   await expect(page.getByRole('button', { name: `下移服务 ${baseline.spes.length}`, exact: true })).toBeDisabled()
+  await openServiceEditor(page)
   await page.getByLabel('显示名称 1', { exact: true }).fill('Reordered service')
+  await confirmServiceEditor(page)
   await page.getByRole('button', { name: '下移服务 1', exact: true }).click()
-  await expect(ids.nth(0)).toHaveValue(baseline.spes[1].id)
-  await expect(ids.nth(1)).toHaveValue(baseline.spes[0].id)
+  await expect(ids.nth(0)).toHaveText(baseline.spes[1].id)
+  await expect(ids.nth(1)).toHaveText(baseline.spes[0].id)
+  await openServiceEditor(page, 2)
   await expect(page.getByLabel('显示名称 2', { exact: true })).toHaveValue('Reordered service')
-  await expect(page.getByLabel('接口请求地址 2', { exact: true })).toHaveValue(baseline.spes[0].apiBaseUrl)
+  await expect(page.getByLabel('接口请求地址 dev 2', { exact: true })).toHaveValue(baseline.spes[0].apiBaseUrls.dev)
   await expect(page.getByLabel('Swagger JSON 地址 2', { exact: true })).toHaveValue(baseline.spes[0].swaggerJsonUrl)
+  await confirmServiceEditor(page)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByRole('button', { name: '上移服务 2', exact: true }).click()
-  await expect(ids.first()).toHaveValue(baseline.spes[0].id)
+  await expect(ids.first()).toHaveText(baseline.spes[0].id)
   await page.getByRole('button', { name: '下移服务 1', exact: true }).click()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy()
   await page.getByRole('tab', { name: 'JSON', exact: true }).click()
   const config = JSON.parse(await page.getByLabel('JSON 配置').inputValue())
-  expect(config.spes.map(service => service.id)).toEqual([
-    baseline.spes[1].id, baseline.spes[0].id, ...baseline.spes.slice(2).map(service => service.id),
-  ])
-  await page.getByRole('button', { name: '保存配置', exact: true }).click()
+  expect(config.spes.map(service => service.id)).toEqual([baseline.spes[1].id, baseline.spes[0].id, ...baseline.spes.slice(2).map(service => service.id)])
+  await saveAdminConfig(page)
   await expect(page.getByRole('status')).toHaveText('配置已保存并生效')
   await page.reload()
-  await expect(ids.first()).toHaveValue(baseline.spes[1].id)
-  await expect(ids.nth(1)).toHaveValue(baseline.spes[0].id)
+  await expect(ids.first()).toHaveText(baseline.spes[1].id)
+  await expect(ids.nth(1)).toHaveText(baseline.spes[0].id)
+  await openServiceEditor(page, 2)
   await expect(page.getByLabel('显示名称 2', { exact: true })).toHaveValue('Reordered service')
+})
+
+async function addServiceAddress(page, env, index = 1) {
+  await page.getByRole('button', { name: `添加接口请求地址 ${index}`, exact: true }).click()
+  await page.getByLabel(`选择地址环境 ${index}`, { exact: true }).selectOption(env)
+}
+
+
+test('admin drags services across multiple cards while preserving fields and collapse state', async ({ page, request }) => {
+  await page.goto('/admin')
+  await openServiceEditor(page)
+  await page.getByLabel('显示名称 1', { exact: true }).fill('Dragged service')
+  await confirmServiceEditor(page)
+  await page.getByRole('button', { name: '全部收起服务卡片', exact: true }).click()
+  const cards = page.locator('.admin-service-row')
+  await cards.nth(2).scrollIntoViewIfNeeded()
+  await page.getByRole('button', { name: '拖动服务 1', exact: true }).dragTo(cards.nth(2))
+  await expect(cards.nth(2).locator('.admin-service-card-title strong')).toHaveText('Dragged service')
+  await expect(page.locator('.admin-service-row.collapsed')).toHaveCount(baseline.spes.length)
+  await page.getByRole('button', { name: '展开服务卡片 3', exact: true }).click()
+  await openServiceEditor(page, 3)
+  await expect(page.getByLabel('接口请求地址 dev 3', { exact: true })).toHaveValue(baseline.spes[0].apiBaseUrls.dev)
+  await expect(page.getByLabel('Swagger JSON 地址 3', { exact: true })).toHaveValue(baseline.spes[0].swaggerJsonUrl)
+  await confirmServiceEditor(page)
+  await page.getByRole('button', { name: '拖动服务 3', exact: true }).focus()
+  await page.keyboard.press('ArrowUp')
+  await expect(cards.nth(1).locator('.admin-service-card-title strong')).toHaveText('Dragged service')
+  await expect(page.getByRole('button', { name: '拖动服务 2', exact: true })).toBeFocused()
+  await expect(cards.nth(0)).toHaveClass(/collapsed/)
+  await expect(cards.nth(2)).toHaveClass(/collapsed/)
+  await saveAdminConfig(page)
+  await expect(page.getByRole('status')).toHaveText('配置已保存并生效')
+  const saved = await (await request.get('/api/aggregator/config')).json()
+  expect(saved.spes.map(service => service.id)).toEqual([baseline.spes[1].id, baseline.spes[0].id, ...baseline.spes.slice(2).map(service => service.id)])
+  await page.reload()
+  await openServiceEditor(page, 2)
+  await expect(page.getByLabel('显示名称 2', { exact: true })).toHaveValue('Dragged service')
+})
+
+test('admin adds and renames environments while preserving service addresses', async ({ page, request }) => {
+  await page.goto('/admin')
+  await expect(page.getByLabel('API 环境名称 1', { exact: true })).toHaveValue('dev')
+  await expect(page.getByRole('button', { name: /上移 API 环境|下移 API 环境/ })).toHaveCount(0)
+  await expect(page.getByLabel('接口请求地址 stg 1', { exact: true })).toHaveCount(0)
+  await openServiceEditor(page)
+  await addServiceAddress(page, 'stg')
+  await page.getByLabel('接口请求地址 stg 1', { exact: true }).fill('https://stg.example.com/api')
+  await confirmServiceEditor(page)
+  await page.getByLabel('新 API 环境名称', { exact: true }).fill('qa')
+  await page.getByRole('button', { name: '添加环境', exact: true }).click()
+  await expect(page.getByLabel('接口请求地址 qa 1', { exact: true })).toHaveCount(0)
+  await openServiceEditor(page)
+  await addServiceAddress(page, 'qa')
+  await page.getByLabel('接口请求地址 qa 1', { exact: true }).fill('https://qa.example.com/api')
+  await confirmServiceEditor(page)
+  await page.getByLabel('API 环境名称 2', { exact: true }).fill('staging')
+  await page.getByLabel('API 环境名称 2', { exact: true }).press('Enter')
+  await openServiceEditor(page)
+  await expect(page.getByLabel('接口请求地址 staging 1', { exact: true })).toHaveValue('https://stg.example.com/api')
+  await page.getByRole('button', { name: '拖动接口地址 staging 1', exact: true }).press('ArrowLeft')
+  await saveAdminConfig(page)
+  await expect(page.getByRole('status')).toHaveText('配置已保存并生效')
+  const config = await (await request.get('/api/aggregator/config')).json()
+  expect(config.configPropertyVersion).toBe('v2.0')
+  expect(config.apiEnvs).toEqual(['dev', 'staging', 'prod', 'local', 'qa'])
+  expect(config.spes[0].apiBaseUrls).toMatchObject({ staging: 'https://stg.example.com/api', qa: 'https://qa.example.com/api' })
+  expect(config.spes[0]).not.toHaveProperty('apiBaseUrl')
+  await page.reload()
+  await expect(page.getByLabel('API 环境名称 2', { exact: true })).toHaveValue('staging')
+  await openServiceEditor(page)
+  await expect(page.getByLabel('接口请求地址 qa 1', { exact: true })).toHaveValue('https://qa.example.com/api')
+  await confirmServiceEditor(page)
+  await page.screenshot({ path: 'test-results/admin-api-envs-light.png', fullPage: true })
+  await page.getByRole('button', { name: '切换主题', exact: true }).click()
+  await page.screenshot({ path: 'test-results/admin-api-envs-dark.png', fullPage: true })
+  await page.setViewportSize({ width: 320, height: 780 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+  await page.setViewportSize({ width: 1440, height: 960 })
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByRole('button', { name: '删除 API 环境 qa', exact: true }).click()
+  await expect(page.getByLabel('接口请求地址 qa 1', { exact: true })).toHaveCount(0)
+  await saveAdminConfig(page)
+  await expect(page.getByRole('status')).toHaveText('配置已保存并生效')
+  await page.goto('/')
+  await expect(page.getByLabel('API 环境', { exact: true })).toHaveValue('staging')
+  await expect(page.locator('.request-server')).toHaveText('https://stg.example.com/api')
+})
+
+for (const mode of ['proxy', 'direct']) {
+  test(`API environment selection changes target addresses, keeps inputs and clears responses (${mode})`, async ({ page, request }) => {
+    const origin = baseline.spes[0].apiBaseUrls.dev
+    const config = { ...baseline, spes: baseline.spes.map((service, index) => index === 0 ? {
+      ...service, mode, apiBaseUrls: { dev: `${origin}/dev`, stg: `${origin}/stg`, prod: '', local: '' },
+    } : service) }
+    expect((await request.put('/api/aggregator/config', { data: config })).ok()).toBeTruthy()
+    await page.goto('/')
+    const envSelect = page.getByLabel('API 环境', { exact: true })
+    await expect(envSelect).toHaveValue('dev')
+    await page.getByLabel('path id', { exact: true }).fill('environment-check')
+    await page.getByRole('button', { name: 'send request', exact: true }).click()
+    await expect(page.locator('.response-display')).toContainText('/dev/items/environment-check')
+    await envSelect.selectOption('stg')
+    await expect(page.locator('.request-server')).toHaveText(`${origin}/stg`)
+    await expect(page.getByLabel('path id', { exact: true })).toHaveValue('environment-check')
+    await expect(page.locator('.response-display')).toContainText('waiting')
+    await expect(page.locator('.code-box')).toContainText(`${origin}/stg/items/environment-check`)
+    if (mode === 'proxy') await page.screenshot({ path: 'test-results/workspace-api-env.png' })
+    await page.getByRole('button', { name: 'send request', exact: true }).click()
+    await expect(page.locator('.response-display')).toContainText('/stg/items/environment-check')
+    await page.reload()
+    await expect(envSelect).toHaveValue('stg')
+    await expect(envSelect.locator('option')).toHaveText(['dev', 'stg'])
+    const apiCopy = await page.getByRole('button', { name: '复制接口请求地址', exact: true }).boundingBox()
+    const swaggerCopy = await page.getByRole('button', { name: '复制 Swagger JSON 地址', exact: true }).boundingBox()
+    expect(Math.abs(apiCopy.x - swaggerCopy.x)).toBeLessThan(1)
+    await selectService(page, 'product-api')
+    await expect(envSelect).toHaveCount(0)
+    await expect(page.locator('.request-server')).toHaveText(baseline.spes[1].apiBaseUrls.dev)
+  })
+}
+
+test('service address sorting persists and controls the filtered workspace environment list', async ({ page, request }) => {
+  await page.goto('/admin')
+  await openServiceEditor(page)
+  await addServiceAddress(page, 'stg')
+  await page.getByRole('button', { name: '移除接口地址 stg 1', exact: true }).click()
+  await expect(page.getByLabel('接口请求地址 stg 1', { exact: true })).toHaveCount(0)
+  await addServiceAddress(page, 'stg')
+  await page.getByLabel('接口请求地址 stg 1', { exact: true }).fill('https://stg.example.com/api')
+  await addServiceAddress(page, 'prod')
+  const cards = page.locator('.admin-service-row')
+  await page.getByRole('button', { name: '拖动接口地址 stg 1', exact: true }).dragTo(page.getByLabel('接口请求地址 dev 1', { exact: true }))
+  await expect(page.getByRole('dialog').locator('.admin-service-env-url-heading label')).toHaveText(['stg', 'dev', 'prod'])
+  await expect(cards.first().locator('.admin-service-card-title code')).toHaveText(baseline.spes[0].id)
+  await expect(page.getByRole('button', { name: /上移接口地址|下移接口地址/ })).toHaveCount(0)
+  await saveAdminConfig(page)
+  await expect(page.getByRole('status')).toHaveText('配置已保存并生效')
+  const saved = await (await request.get('/api/aggregator/config')).json()
+  expect(Object.keys(saved.spes[0].apiBaseUrls)).toEqual(['stg', 'dev', 'prod'])
+  expect(Object.keys(saved.spes[1].apiBaseUrls)).toEqual(['dev'])
+  await page.reload()
+  await openServiceEditor(page)
+  await expect(page.getByRole('dialog').locator('.admin-service-env-url-heading label')).toHaveText(['stg', 'dev', 'prod'])
+  await page.goto('/')
+  const select = page.getByLabel('API 环境', { exact: true })
+  await expect(select.locator('option')).toHaveText(['stg', 'dev'])
+  await expect(select).toHaveValue('stg')
+  await expect(page.locator('.request-server')).toHaveText('https://stg.example.com/api')
+  expect((await request.put('/api/aggregator/config', { data: { ...saved, spes: saved.spes.map(service => ({ ...service, apiBaseUrls: Object.fromEntries(saved.apiEnvs.map(env => [env, ''])) })) } })).ok()).toBeTruthy()
+  await page.reload()
+  await expect(select).toBeDisabled()
+  await expect(select.locator('option')).toHaveText(['无可用环境'])
 })
 
 test('admin test panel switch controls visibility and proxy access without changing collapse preference', async ({ page, context, request }) => {
@@ -577,14 +938,15 @@ test('admin test panel switch controls visibility and proxy access without chang
   await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
   await expect(page.locator('.try-panel')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /展开测试面板|收起测试面板/ })).toHaveCount(0)
-  const proxyUrl = `/api/aggregator/specs/visa-api/request?url=${encodeURIComponent(`${baseline.spes[0].apiBaseUrl}/items/test`)}`
+  const proxyUrl = `/api/aggregator/specs/visa-api/request?url=${encodeURIComponent(`${baseline.spes[0].apiBaseUrls.dev}/items/test`)}`
   expect((await request.get(proxyUrl)).status()).toBe(403)
   const admin = await context.newPage()
   await admin.goto('/admin')
+  await openServiceEditor(admin)
   const toggle = admin.getByRole('checkbox', { name: '启用测试面板 1', exact: true })
   await expect(toggle).not.toBeChecked()
   await toggle.check()
-  await admin.getByRole('button', { name: '保存配置' }).click()
+  await saveAdminConfig(admin)
   await expect(admin.getByRole('status')).toHaveText('配置已保存并生效')
   await expect(page.locator('.try-panel')).toBeVisible()
   await page.getByRole('button', { name: '收起测试面板', exact: true }).click()
@@ -592,9 +954,10 @@ test('admin test panel switch controls visibility and proxy access without chang
   expect((await request.get(proxyUrl)).status()).toBe(200)
 
   for (const mode of ['proxy', 'direct']) {
-    await admin.locator('.admin-service-row').first().getByRole('radio', { name: mode === 'proxy' ? '代理模式' : '直连模式' }).check()
+    await openServiceEditor(admin)
+    await admin.getByRole('dialog').getByRole('radio', { name: mode === 'proxy' ? '代理模式' : '直连模式' }).check()
     await toggle.uncheck()
-    await admin.getByRole('button', { name: '保存配置' }).click()
+    await saveAdminConfig(admin)
     await expect(admin.getByRole('status')).toHaveText('配置已保存并生效')
     await expect(page.locator('.connection-mode')).toHaveText(mode === 'proxy' ? '代理模式' : '直连模式')
     await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
@@ -604,9 +967,10 @@ test('admin test panel switch controls visibility and proxy access without chang
     await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
     await expect(page.locator('.try-panel')).toHaveCount(0)
     await admin.reload()
+    await openServiceEditor(admin)
     await expect(toggle).not.toBeChecked()
     await toggle.check()
-    await admin.getByRole('button', { name: '保存配置' }).click()
+    await saveAdminConfig(admin)
     await expect(admin.getByRole('status')).toHaveText('配置已保存并生效')
     await expect(page.locator('.try-panel')).toHaveCount(1)
     await expect(page.locator('.try-panel')).toBeHidden()
@@ -618,18 +982,18 @@ test('admin test panel switch controls visibility and proxy access without chang
 
 test('admin JSON validation and optimistic concurrency protect the saved configuration', async ({ page, context }) => {
   await page.goto('/admin')
-  await expect(page.getByLabel('服务 ID 1', { exact: true })).toHaveValue('visa-api')
+  await expect(page.locator('.admin-service-card-title code').first()).toHaveText('visa-api')
   const other = await context.newPage()
   await other.goto('/admin')
-  await expect(other.getByLabel('服务 ID 1', { exact: true })).toHaveValue('visa-api')
+  await expect(other.locator('.admin-service-card-title code').first()).toHaveText('visa-api')
   await page.getByRole('tab', { name: 'JSON', exact: true }).click()
   await page.getByLabel('JSON 配置').fill(JSON.stringify({ spes: [{ ...baseline.spes[0], mode: 'invalid' }] }))
-  await page.getByRole('button', { name: '保存配置' }).click()
+  await saveAdminConfig(page)
   await expect(page.getByRole('alert')).toContainText('配置校验失败')
-  await page.getByLabel('JSON 配置').fill(JSON.stringify({ mode: 'proxy', spes: [] }, null, 2))
-  await page.getByRole('button', { name: '保存配置' }).click()
+  await page.getByLabel('JSON 配置').fill(JSON.stringify({ ...baseline, spes: [] }, null, 2))
+  await saveAdminConfig(page)
   await expect(page.getByRole('status')).toContainText('配置已保存并生效')
-  await other.getByRole('button', { name: '保存配置' }).click()
+  await saveAdminConfig(other)
   await expect(other.getByRole('alert')).toContainText('配置已被其他页面修改')
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '暂无接口文档' })).toBeVisible()
@@ -641,15 +1005,16 @@ test('admin edits independent API and complete Swagger URLs in proxy and direct 
   await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
   const admin = await context.newPage()
   await admin.goto('/admin')
-  const apiBaseUrl = `${baseline.spes[0].apiBaseUrl}/gateway`
+  const apiBaseUrl = `${baseline.spes[0].apiBaseUrls.dev}/gateway`
   const swaggerJsonUrl = `${new URL(baseline.spes[0].swaggerJsonUrl).origin}/documents/swagger.json?revision=2`
-  await admin.getByLabel('接口请求地址 1', { exact: true }).fill(`${apiBaseUrl}/`)
+  await openServiceEditor(admin)
+  await admin.getByLabel('接口请求地址 dev 1', { exact: true }).fill(`${apiBaseUrl}/`)
   await admin.getByLabel('Swagger JSON 地址 1', { exact: true }).fill(swaggerJsonUrl)
   const proxied = page.waitForRequest(request => {
     const url = new URL(request.url())
     return url.pathname.endsWith('/document') && url.searchParams.get('source') === swaggerJsonUrl
   })
-  await admin.getByRole('button', { name: '保存配置' }).click()
+  await saveAdminConfig(admin)
   await expect(admin.getByRole('status')).toHaveText('配置已保存并生效')
   await proxied
   await expect(page.locator('.workspace-service-url')).toHaveText(swaggerJsonUrl)
@@ -659,8 +1024,9 @@ test('admin edits independent API and complete Swagger URLs in proxy and direct 
   await page.getByRole('button', { name: 'send request', exact: true }).click()
   await expect(page.locator('.response-display')).toContainText('/gateway/items/prefix-id')
   const direct = page.waitForRequest(swaggerJsonUrl)
-  await admin.locator('.admin-service-row').first().getByRole('radio', { name: '直连模式' }).check()
-  await admin.getByRole('button', { name: '保存配置' }).click()
+  await openServiceEditor(admin)
+  await admin.getByRole('dialog').getByRole('radio', { name: '直连模式' }).check()
+  await saveAdminConfig(admin)
   await direct
   await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
   await expect(page.locator('.request-server')).toHaveText(apiBaseUrl)
@@ -669,11 +1035,13 @@ test('admin edits independent API and complete Swagger URLs in proxy and direct 
   await directRequest
   await expect(page.locator('.response-display')).toContainText('/gateway/items/prefix-id')
   await admin.reload()
-  await expect(admin.getByLabel('接口请求地址 1', { exact: true })).toHaveValue(apiBaseUrl)
+  await openServiceEditor(admin)
+  await expect(admin.getByLabel('接口请求地址 dev 1', { exact: true })).toHaveValue(apiBaseUrl)
   await expect(admin.getByLabel('Swagger JSON 地址 1', { exact: true })).toHaveValue(swaggerJsonUrl)
+  await confirmServiceEditor(admin)
   await admin.getByRole('tab', { name: 'JSON', exact: true }).click()
   const saved = JSON.parse(await admin.getByLabel('JSON 配置').inputValue())
-  expect(saved.spes[0]).toMatchObject({ apiBaseUrl, swaggerJsonUrl })
+  expect(saved.spes[0]).toMatchObject({ apiBaseUrls: { dev: apiBaseUrl }, swaggerJsonUrl })
   expect(saved.spes[0]).not.toHaveProperty('url')
   expect(saved.spes[0]).not.toHaveProperty('baseUrl')
   expect(saved.spes[0]).not.toHaveProperty('swaggerJsonPath')
@@ -710,7 +1078,7 @@ test('logo visibility and sidebar drag limits follow live configuration and save
   await admin.getByRole('checkbox', { name: '显示 Logo', exact: true }).check()
   await admin.getByLabel('Logo 文字', { exact: true }).fill('团队 API 文档')
   await admin.getByRole('spinbutton', { name: '侧边栏最大宽度（px）', exact: true }).fill('720')
-  await admin.getByRole('button', { name: '保存配置' }).click()
+  await saveAdminConfig(admin)
   await expect(admin.getByRole('status')).toHaveText('配置已保存并生效')
   await expect(page.locator('.logo-row')).toBeVisible()
   await expect(page.locator('.logo-text')).toHaveText('团队 API 文档')
@@ -720,7 +1088,7 @@ test('logo visibility and sidebar drag limits follow live configuration and save
   await page.screenshot({ path: 'test-results/sidebar-logo-visible.png', fullPage: true })
   await admin.getByRole('checkbox', { name: '显示 Logo', exact: true }).uncheck()
   await admin.getByRole('spinbutton', { name: '侧边栏最大宽度（px）', exact: true }).fill('420')
-  await admin.getByRole('button', { name: '保存配置' }).click()
+  await saveAdminConfig(admin)
   await expect(page.locator('.logo-row')).toHaveCount(0)
   await expect(page.locator('.sidebar')).toHaveCSS('width', '420px')
   await page.reload()
@@ -745,7 +1113,7 @@ test('logo text controls tab titles even when the logo is hidden and before admi
   await admin.getByRole('tab', { name: 'JSON', exact: true }).click()
   const config = JSON.parse(await admin.getByLabel('JSON 配置').inputValue())
   await admin.getByLabel('JSON 配置').fill(JSON.stringify({ ...config, logoText: '团队 API <文档>', isShowLogo: false }))
-  await admin.getByRole('button', { name: '保存配置', exact: true }).click()
+  await saveAdminConfig(admin)
   await expect(admin.getByRole('status')).toHaveText('配置已保存并生效')
   await expect(admin).toHaveTitle('团队 API <文档>')
   await expect(page).toHaveTitle('团队 API <文档>')
@@ -779,7 +1147,7 @@ test('admin edits per-theme document colors and persists style changes', async (
   await darkColor.fill('#123456')
   await expect(darkPicker).toHaveValue('#123456')
   await lightColor.fill('#abcdef')
-  await page.getByRole('button', { name: '保存配置' }).click()
+  await saveAdminConfig(page)
   await expect(page.getByRole('status')).toHaveText('配置已保存并生效')
   await page.reload()
   const restoredRow = page.locator('.admin-style-row').filter({ has: page.getByText('接口路径', { exact: true }) })
@@ -791,7 +1159,7 @@ test('admin edits per-theme document colors and persists style changes', async (
   await expect(page.getByLabel('接口路径 深色主题颜色值', { exact: true })).toHaveValue(baseline.styles.path.color.dark)
   await expect(page.getByLabel('接口路径 浅色主题颜色值', { exact: true })).toHaveValue(baseline.styles.path.color.light)
   await expect(page.getByLabel('接口路径字号', { exact: true })).toHaveValue(baseline.styles.path['font-size'])
-  await page.getByRole('button', { name: '保存配置' }).click()
+  await saveAdminConfig(page)
   await expect(page.getByRole('status')).toHaveText('配置已保存并生效')
 })
 
@@ -801,7 +1169,7 @@ test('admin updates the log directory and retention period', async ({ page }) =>
   await expect(page.getByLabel('日志保留天数')).toHaveValue('7')
   await page.getByLabel('日志输出目录').fill('./test-logs')
   await page.getByLabel('日志保留天数').fill('14')
-  await page.getByRole('button', { name: '保存配置' }).click()
+  await saveAdminConfig(page)
   await expect(page.getByRole('status')).toHaveText('配置已保存并生效')
   await expect(page.getByRole('status')).toHaveCSS('position', 'fixed')
   for (const width of [1440, 390]) {
@@ -822,17 +1190,17 @@ test('admin updates the log directory and retention period', async ({ page }) =>
 test('admin service cards can be collapsed individually and all together', async ({ page }) => {
   await page.goto('/admin')
   const services = page.locator('.admin-service-row')
-  await expect(services.first().locator('.admin-service-card-fields')).toBeVisible()
+  await expect(services.first().locator('.admin-service-summary')).toBeVisible()
   await page.getByRole('button', { name: '全部收起服务卡片', exact: true }).click()
-  await expect(services.first().locator('.admin-service-card-fields')).toBeHidden()
-  await expect(services.last().locator('.admin-service-card-fields')).toBeHidden()
+  await expect(services.first().locator('.admin-service-summary')).toBeHidden()
+  await expect(services.last().locator('.admin-service-summary')).toBeHidden()
   await page.getByRole('button', { name: '全部展开服务卡片', exact: true }).click()
-  await expect(services.first().locator('.admin-service-card-fields')).toBeVisible()
+  await expect(services.first().locator('.admin-service-summary')).toBeVisible()
   await page.getByRole('button', { name: '折叠服务卡片 1', exact: true }).click()
-  await expect(services.first().locator('.admin-service-card-fields')).toBeHidden()
-  await expect(services.nth(1).locator('.admin-service-card-fields')).toBeVisible()
+  await expect(services.first().locator('.admin-service-summary')).toBeHidden()
+  await expect(services.nth(1).locator('.admin-service-summary')).toBeVisible()
   await page.getByRole('button', { name: '展开服务卡片 1', exact: true }).click()
-  await expect(services.first().locator('.admin-service-card-fields')).toBeVisible()
+  await expect(services.first().locator('.admin-service-summary')).toBeVisible()
 })
 
 test('admin warns before disabling login and protects the configuration version in JSON', async ({ page }) => {
@@ -848,7 +1216,7 @@ test('admin warns before disabling login and protects the configuration version 
     confirmation = dialog.message()
     await dialog.dismiss()
   })
-  await page.getByRole('button', { name: '保存配置', exact: true }).click()
+  await saveAdminConfig(page)
   await expect.poll(() => confirmation).toContain('手动编辑配置文件')
   await expect(page.getByRole('heading', { name: '配置管理' })).toBeVisible()
 
@@ -857,27 +1225,31 @@ test('admin warns before disabling login and protects the configuration version 
   const config = JSON.parse(await jsonEditor.inputValue())
   config.configPropertyVersion = 'v9.9'
   await jsonEditor.fill(JSON.stringify(config, null, 2))
-  await page.getByRole('button', { name: '保存配置', exact: true }).click()
-  await expect(page.getByRole('alert')).toContainText('configPropertyVersion 由程序管理')
+  await saveAdminConfig(page)
+  await expect(page.locator('.admin-message[role="alert"]')).toContainText('configPropertyVersion 由程序管理')
 })
 
 test('admin edits and persists per-service proxy timeout in the form and JSON views', async ({ page }) => {
   await page.goto('/admin')
+  await openServiceEditor(page)
   const timeout = page.getByLabel('代理超时（毫秒） 1', { exact: true })
   await expect(timeout).toHaveValue('15000')
   await timeout.fill('32000')
-  await page.getByRole('button', { name: '保存配置' }).click()
+  await saveAdminConfig(page)
   await expect(page.getByRole('status')).toHaveText('配置已保存并生效')
   await page.reload()
+  await openServiceEditor(page)
   await expect(timeout).toHaveValue('32000')
+  await confirmServiceEditor(page)
   await page.getByRole('tab', { name: 'JSON', exact: true }).click()
   const json = page.getByLabel('JSON 配置')
   const config = JSON.parse(await json.inputValue())
   expect(config.spes[0].proxyTimeoutMs).toBe(32000)
   await json.fill(JSON.stringify({ ...config, spes: config.spes.map((service, index) => index === 0 ? { ...service, proxyTimeoutMs: 0 } : service) }))
-  await page.getByRole('button', { name: '保存配置' }).click()
+  await saveAdminConfig(page)
   await expect(page.getByRole('alert')).toContainText('proxyTimeoutMs')
   await page.reload()
+  await openServiceEditor(page)
   await expect(timeout).toHaveValue('32000')
 })
 
@@ -887,24 +1259,26 @@ test('service settings default to direct with testing enabled, and empty API add
   })
   expect(configured.ok()).toBeTruthy()
   await page.goto('/admin')
-  const first = page.locator('.admin-service-row').first()
+  await openServiceEditor(page)
+  const first = page.getByRole('dialog')
   await expect(first.getByRole('radio', { name: '直连模式' })).toBeChecked()
   await expect(first.getByLabel('代理超时（毫秒） 1', { exact: true })).toHaveValue('15000')
   await expect(first.getByLabel('启用测试面板 1', { exact: true })).toBeChecked()
-  await first.getByLabel('接口请求地址 1', { exact: true }).fill('')
+  await first.getByLabel('接口请求地址 dev 1', { exact: true }).fill('')
   await expect(first.getByLabel('启用测试面板 1', { exact: true })).not.toBeChecked()
   await expect(first.getByLabel('启用测试面板 1', { exact: true })).toBeDisabled()
-  await page.getByRole('button', { name: '保存配置' }).click()
+  await saveAdminConfig(page)
   await expect(page.getByRole('status')).toHaveText('配置已保存并生效')
   const config = await (await page.request.get('/api/aggregator/config')).json()
-  expect(config.spes[0]).toMatchObject({ apiBaseUrl: '', enableTryPanel: false, mode: 'direct', proxyTimeoutMs: 15000 })
-  const url = `/api/aggregator/specs/${config.spes[0].id}/request?url=${encodeURIComponent(`${baseline.spes[0].apiBaseUrl}/blocked`)}`
+  expect(config.spes[0]).toMatchObject({ apiBaseUrls: { dev: '' }, enableTryPanel: false, mode: 'direct', proxyTimeoutMs: 15000 })
+  const url = `/api/aggregator/specs/${config.spes[0].id}/request?url=${encodeURIComponent(`${baseline.spes[0].apiBaseUrls.dev}/blocked`)}`
   expect((await page.request.get(url)).status()).toBe(403)
 })
 
 test('admin uploads Swagger JSON files and serves them in either connection mode', async ({ page, request }) => {
   await page.goto('/admin')
-  const service = page.locator('.admin-service-row').first()
+  await openServiceEditor(page)
+  const service = page.getByRole('dialog')
   await service.getByRole('radiogroup', { name: 'Swagger JSON 来源 1', exact: true }).getByRole('radio', { name: '文件', exact: true }).check()
   await service.getByLabel('上传 Swagger JSON 1', { exact: true }).setInputFiles({
     name: 'uploaded.json', mimeType: 'application/json',
@@ -921,7 +1295,7 @@ test('admin uploads Swagger JSON files and serves them in either connection mode
   await expect(service.getByLabel('Swagger JSON 地址 1', { exact: true })).toHaveValue(baseline.spes[0].swaggerJsonUrl)
   await sourceSwitch.getByRole('radio', { name: '文件', exact: true }).check()
   await expect(service.locator('.admin-swagger-current-file')).toContainText('uploaded.json')
-  await page.getByRole('button', { name: '保存配置' }).click()
+  await saveAdminConfig(page)
   await expect(page.getByRole('status')).toHaveText('配置已保存并生效')
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '/uploaded' })).toBeVisible()
@@ -1220,6 +1594,7 @@ test('restores current request defaults, JSON body and cache without changing ot
   await expect(limit).toHaveValue('0')
   await expect(body).toHaveValue(defaultBody)
   const bodyWrapper = page.locator('.body-input-wrapper')
+  await bodyWrapper.scrollIntoViewIfNeeded()
   const initialBodyBox = await bodyWrapper.boundingBox()
   await page.mouse.move(initialBodyBox.x + initialBodyBox.width - 4, initialBodyBox.y + initialBodyBox.height - 4)
   await page.mouse.down()
@@ -1350,7 +1725,7 @@ test('desktop and mobile layouts fit their viewport with working mobile navigati
   await page.screenshot({ path: 'test-results/mobile-workspace.png', fullPage: true })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy()
   await page.goto('/admin')
-  await expect(page.getByLabel('服务 ID 1', { exact: true })).toHaveValue('visa-api')
+  await expect(page.locator('.admin-service-card-title code').first()).toHaveText('visa-api')
   await page.screenshot({ path: 'test-results/mobile-admin.png', fullPage: true })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy()
 })
@@ -1361,7 +1736,7 @@ for (const clipboardMode of ['native', 'unavailable']) {
     const longValue = 'long-address-segment'.repeat(12)
     const service = {
       ...baseline.spes[0],
-      apiBaseUrl: `${baseline.spes[0].apiBaseUrl}/gateway/${longValue}`,
+      apiBaseUrls: { ...baseline.spes[0].apiBaseUrls, dev: `${baseline.spes[0].apiBaseUrls.dev}/gateway/${longValue}` },
       swaggerJsonUrl: `${baseline.spes[0].swaggerJsonUrl}?revision=${longValue}`,
     }
     const saved = await request.put('/api/aggregator/config', { data: { ...baseline, spes: [service, ...baseline.spes.slice(1)] } })
@@ -1374,19 +1749,23 @@ for (const clipboardMode of ['native', 'unavailable']) {
       await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }))
     }
     const addresses = [
-      ['复制接口请求地址', service.apiBaseUrl],
+      ['复制接口请求地址', service.apiBaseUrls.dev],
       ['复制 Swagger JSON 地址', service.swaggerJsonUrl],
     ]
     await expect(page.locator('.workspace-service-name')).toHaveCount(0)
     await expect(page.locator('.workspace-service-addresses')).toHaveCSS('flex-direction', 'column')
     for (const address of await page.locator('.workspace-service-address').all()) {
-      await expect(address.locator(':scope > :first-child')).toHaveClass(/copy-button/)
+      await expect(address.locator('.copy-button')).toBeVisible()
     }
     for (const theme of ['light', 'dark']) {
       if (theme === 'dark') await page.getByRole('button', { name: '切换主题', exact: true }).click()
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
       for (const width of [1440, 320]) {
         await page.setViewportSize({ width, height: 844 })
+        await expect(page.getByLabel('API 环境', { exact: true })).toHaveCount(0)
+        const apiCopy = await page.getByRole('button', { name: '复制接口请求地址', exact: true }).boundingBox()
+        const swaggerCopy = await page.getByRole('button', { name: '复制 Swagger JSON 地址', exact: true }).boundingBox()
+        expect(Math.abs(apiCopy.x - swaggerCopy.x)).toBeLessThan(1)
         for (const [label, value] of addresses) {
           const button = page.getByRole('button', { name: label, exact: true })
           await expect(button).toBeInViewport({ ratio: 1 })
@@ -1409,7 +1788,7 @@ for (const clipboardMode of ['native', 'unavailable']) {
     await selectService(page, 'product-api')
     await expect(page.locator('.endpoint-summary')).toHaveText('Get product item')
     await page.getByRole('button', { name: '复制接口请求地址', exact: true }).click()
-    await expect.poll(readClipboard).toBe(baseline.spes[1].apiBaseUrl)
+    await expect.poll(readClipboard).toBe(baseline.spes[1].apiBaseUrls.dev)
     await page.getByRole('button', { name: '复制 Swagger JSON 地址', exact: true }).click()
     await expect.poll(readClipboard).toBe(baseline.spes[1].swaggerJsonUrl)
     await clipboard.dispose()
@@ -1482,7 +1861,7 @@ test('workspace groups service actions and keeps sidebar metadata on one line at
   await page.screenshot({ path: 'test-results/workspace-mobile-toolbar.png', fullPage: true })
 })
 
-test('admin login protects configuration and keeps credentials out of browser storage', async ({ page, request }) => {
+test('admin cookie sessions survive refresh, revoke logout and keep credentials out of browser storage', async ({ page, request, context }) => {
   const adminUrl = 'http://127.0.0.1:4179'
   expect((await request.get(`${adminUrl}/api/aggregator/admin/config`)).status()).toBe(401)
   const publicConfig = await (await request.get(`${adminUrl}/api/aggregator/config`)).json()
@@ -1506,12 +1885,27 @@ test('admin login protects configuration and keeps credentials out of browser st
   await page.getByLabel('管理口令', { exact: true }).fill('browser-admin-secret')
   await page.getByRole('button', { name: '登录', exact: true }).click()
   await expect(page.getByRole('heading', { name: '配置管理' })).toBeVisible()
+  const cookie = (await context.cookies()).find(cookie => cookie.name === 'nikita_admin_session')
+  expect(cookie).toMatchObject({ httpOnly: true, sameSite: 'Strict', path: '/api/aggregator' })
+  expect(cookie.value).not.toContain('browser-admin-secret')
+  expect(cookie.value).not.toContain('管理员12345')
+  const adminReads = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/aggregator/admin/config') adminReads.push(request.headers())
+  })
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '配置管理' })).toBeVisible()
+  expect(adminReads.length).toBeGreaterThan(0)
+  expect(adminReads.every(headers => !headers.authorization)).toBeTruthy()
   await expect(page.locator('.admin-saved-time')).toContainText('最近保存：')
+  await openServiceEditor(page)
   await page.getByLabel('显示名称 1', { exact: true }).fill('Authenticated update')
-  await page.getByRole('button', { name: '保存配置' }).click()
+  await saveAdminConfig(page)
   await expect(page.getByRole('status')).toHaveText('配置已保存并生效')
   await page.getByRole('button', { name: '重新加载', exact: true }).click()
+  await openServiceEditor(page)
   await expect(page.getByLabel('显示名称 1', { exact: true })).toHaveValue('Authenticated update')
+  await confirmServiceEditor(page)
   await page.getByRole('tab', { name: 'JSON', exact: true }).click()
   await expect(page.getByLabel('JSON 配置')).not.toHaveValue(/browser-admin-secret/)
   await expect(page.getByLabel('JSON 配置')).not.toHaveValue(/adminAccount/)
@@ -1521,11 +1915,15 @@ test('admin login protects configuration and keeps credentials out of browser st
   await page.screenshot({ path: 'test-results/desktop-admin-authenticated.png', fullPage: true })
   await page.getByRole('button', { name: '退出登录', exact: true }).click()
   await expect(page.getByRole('heading', { name: '管理登录' })).toBeVisible()
+  expect((await context.cookies()).find(cookie => cookie.name === 'nikita_admin_session')).toBeUndefined()
+  expect((await request.get(`${adminUrl}/api/aggregator/admin/config`, { headers: { Cookie: `${cookie.name}=${cookie.value}` } })).status()).toBe(401)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '管理登录' })).toBeVisible()
   await expect(page.getByLabel('管理账号', { exact: true })).toHaveValue('')
   await page.getByLabel('管理账号', { exact: true }).fill('管理员12345')
   await page.getByLabel('管理口令', { exact: true }).fill('browser-admin-secret')
   await page.getByRole('button', { name: '登录', exact: true }).click()
   await expect(page.getByRole('heading', { name: '配置管理' })).toBeVisible()
   await page.reload()
-  await expect(page.getByRole('heading', { name: '管理登录' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '配置管理' })).toBeVisible()
 })

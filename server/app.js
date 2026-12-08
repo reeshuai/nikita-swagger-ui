@@ -1,11 +1,12 @@
 import express from 'express'
 import http from 'node:http'
 import https from 'node:https'
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { AGGREGATOR_PATH, httpUrl, normalizeConfig } from '../shared/config.js'
-import { normalizeStoredConfig } from './config.js'
+import { upgradeConfig } from './config.js'
+import { ADMIN_SESSION_COOKIE, ADMIN_SESSION_TTL_MS, AdminSessions, hasAdminAuthorization, hasAdminCredentials, readAdminSession } from './admin-sessions.js'
 
 const HOP_HEADERS = [
   'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
@@ -19,6 +20,7 @@ function cleanHeaders(headers, excluded = []) {
 }
 
 function isSameHost(req) {
+  if (req.get('sec-fetch-site') === 'cross-site') return false
   if (!req.get('origin')) return true
   try {
     const origin = new URL(req.get('origin'))
@@ -74,7 +76,16 @@ function proxyRequest(req, res, target, timeoutMs, allowCache = false) {
 export function createApp({ config, configFile, store, staticDir, devMiddleware, logger = console } = {}) {
   const app = express()
   app.disable('x-powered-by')
-  const getConfig = async () => store ? store.get() : normalizeStoredConfig(config ?? JSON.parse(await readFile(configFile, 'utf8')))
+  const sessions = new AdminSessions()
+  const cookieOptions = req => ({
+    httpOnly: true, sameSite: 'strict', path: AGGREGATOR_PATH,
+    secure: req.secure || req.get('x-forwarded-proto')?.split(',')[0].trim().toLowerCase() === 'https',
+  })
+  const clearSession = (req, res) => {
+    sessions.revoke(readAdminSession(req))
+    res.clearCookie(ADMIN_SESSION_COOKIE, cookieOptions(req))
+  }
+  const getConfig = async () => store ? store.get() : upgradeConfig(config ?? JSON.parse(await readFile(configFile, 'utf8')))
   const configPath = store?.file || configFile
   const swaggerFilePath = fileId => path.join(path.dirname(path.resolve(configPath)), 'swagger-json', `${fileId}.json`)
   const referencedSwaggerFiles = config => new Set((config?.spes || [])
@@ -82,15 +93,19 @@ export function createApp({ config, configFile, store, staticDir, devMiddleware,
     .map(spec => spec.swaggerJsonFileId))
   const requireAdmin = async (req, res, next) => {
     const settings = await getConfig()
-    if (!settings.allowLogin) return res.status(403).json({ error: '管理登录已在配置文件中禁用。' })
+    if (!settings.allowLogin) {
+      sessions.clear()
+      clearSession(req, res)
+      return res.status(403).json({ error: '管理登录已在配置文件中禁用。' })
+    }
     const token = settings.adminToken || ''
     if (token) {
-      const supplied = req.headers.authorization || ''
-      const expected = `Basic ${Buffer.from(`${settings.adminAccount}:${token}`, 'utf8').toString('base64')}`
-      const digest = value => createHash('sha256').update(value).digest()
-      if (!settings.adminAccount || !timingSafeEqual(digest(supplied), digest(expected))) {
+      if (!sessions.accepts(readAdminSession(req), settings) && !hasAdminAuthorization(settings, req.headers.authorization)) {
+        clearSession(req, res)
         return res.status(401).json({ error: '管理账号或口令不正确或尚未登录。' })
       }
+    } else {
+      sessions.clear()
     }
     next()
   }
@@ -101,6 +116,32 @@ export function createApp({ config, configFile, store, staticDir, devMiddleware,
   })
   app.get(`${AGGREGATOR_PATH}/config`, async (req, res) => {
     res.json(normalizeConfig(await getConfig()))
+  })
+  const requireSameHost = (req, res, next) => {
+    if (!isSameHost(req)) return res.status(403).json({ error: 'Cross-origin configuration writes are not allowed' })
+    next()
+  }
+  app.post(`${AGGREGATOR_PATH}/admin/login`, requireSameHost, express.json({ limit: '8kb' }), async (req, res) => {
+    const settings = await getConfig()
+    if (!settings.allowLogin) {
+      sessions.clear()
+      clearSession(req, res)
+      return res.status(403).json({ error: '管理登录已在配置文件中禁用。' })
+    }
+    const { account, password } = req.body || {}
+    if (settings.adminToken) {
+      if (typeof account !== 'string' || typeof password !== 'string') return res.status(400).json({ error: '请填写管理账号和口令。' })
+      if (!hasAdminCredentials(settings, account, password)) return res.status(401).json({ error: '管理账号或口令不正确。' })
+      sessions.revoke(readAdminSession(req))
+      res.cookie(ADMIN_SESSION_COOKIE, sessions.create(settings), { ...cookieOptions(req), maxAge: ADMIN_SESSION_TTL_MS })
+    } else {
+      clearSession(req, res)
+    }
+    res.json({ authenticated: true })
+  })
+  app.post(`${AGGREGATOR_PATH}/admin/logout`, requireSameHost, (req, res) => {
+    clearSession(req, res)
+    res.json({ loggedOut: true })
   })
   app.get(`${AGGREGATOR_PATH}/admin/config`, requireAdmin, async (req, res) => {
     if (!store) return res.status(405).json({ error: 'Configuration editing is unavailable' })
@@ -151,6 +192,10 @@ export function createApp({ config, configFile, store, staticDir, devMiddleware,
       return res.status(400).json({ error: error.message })
     }
     const { previousConfig, ...saved } = await store.save(settings, req.get('if-match'))
+    if (!saved.config.allowLogin) {
+      sessions.clear()
+      clearSession(req, res)
+    }
     const currentFiles = referencedSwaggerFiles(saved.config)
     for (const fileId of referencedSwaggerFiles(previousConfig)) {
       if (currentFiles.has(fileId)) continue
@@ -193,13 +238,14 @@ export function createApp({ config, configFile, store, staticDir, devMiddleware,
       if (suffix.searchParams.has('source') && suffix.searchParams.get('source') !== source) return res.status(409).json({ error: 'Service configuration changed; reload the service list' })
       target = new URL(source)
     } else if (suffix.pathname === '/request') {
-      if (!spec.enableTryPanel || !spec.apiBaseUrl) {
+      const apiOrigins = Object.values(spec.apiBaseUrls || {}).filter(Boolean).map(value => new URL(value).origin)
+      if (!spec.enableTryPanel || apiOrigins.length === 0) {
         return res.status(403).json({ error: 'API testing is disabled (enableTryPanel is false)' })
       }
       if (spec.mode !== 'proxy') return res.status(409).json({ error: 'Proxy endpoints are disabled in direct mode' })
       try {
         target = httpUrl(suffix.searchParams.get('url'), 'Request URL')
-        if (target.origin !== new URL(spec.apiBaseUrl).origin) {
+        if (!apiOrigins.includes(target.origin)) {
           return res.status(403).json({ error: 'Request origin is not registered for this service' })
         }
       } catch (error) {
