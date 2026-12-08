@@ -22,6 +22,7 @@ if ! command -v docker >/dev/null 2>&1; then
   exit 1
 fi
 
-docker build --tag "$image" "$@" .
+# Dockerfile cache mounts require BuildKit; dependency layers are shared across tags.
+DOCKER_BUILDKIT=1 docker build --tag "$image" "$@" .
 
 printf 'Built image: %s\n' "$image"

@@ -130,6 +130,10 @@ bash docker_deploy.sh 1.0.0
 
 `docker_build.sh` runs `docker build`; the Dockerfile installs dependencies and builds the frontend inside the image. It accepts additional Docker build options after the version, such as `bash docker_build.sh 1.0.1 --no-cache`. It does not start or update containers.
 
+BuildKit caches dependencies across builds: installation runs once, then the frontend build and production dependency pruning share that result. The runtime image does not run a second `npm ci`. Source-only changes and image tag changes reuse the dependency layer; changes to either package manifest or the lockfile reinstall dependencies using the persistent npm download cache where possible. Caches belong to the Docker builder and can be reused across image versions; another machine or a builder cache cleanup requires preparing them again. Host `node_modules` stays excluded to avoid native dependency incompatibilities between Windows/macOS and Alpine. `--no-cache` bypasses image layers but does not clear the npm download cache.
+
+BuildKit mounts the source read-only into the build container. The UI compiles into `/out/ui/dist`; the server runs JavaScript directly, so its `server` and `shared` files are syntax-checked and collected into `/out`. The runtime image copies only `/out`, production dependencies, and the package manifests needed to run them, without UI sources or build tools. The Docker builder manages the npm cache mount without exposing the host's `/root/.npm`.
+
 `docker_deploy.sh` uses an existing local image without building or pulling it. It creates `./data`, assigns its contents to the container's `node` user (UID/GID 1000), starts the service, and displays container status. Build or pull the selected image before deploying. Re-run only the deployment script to deploy or roll back to an existing version while preserving configuration and logs.
 
 Both scripts default to image name `nikita-swagger-ui` and tag `latest`. Set `IMAGE_NAME` to use another image repository, and `IMAGE_TAG` to set a default version; a version argument takes precedence:
