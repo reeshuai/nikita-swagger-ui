@@ -3,7 +3,7 @@ import { buildRequestUrl, buildRequestHeaders, formEntries, requestContentType }
 import { proxyUrl } from '../utils/aggregator'
 import { isEventStream, prepareResponse, readTextStream } from '../utils/response'
 
-export function useApiRequest({ authToken, authentication, spec, mode, apiBaseUrl } = {}) {
+export function useApiRequest({ authToken, authentication, customHeaders, spec, mode, apiBaseUrl } = {}) {
   const [loading, setLoading] = useState(false)
   const [responseData, setResponseData] = useState(null)
   const activeRequest = useRef(null)
@@ -37,7 +37,7 @@ export function useApiRequest({ authToken, authentication, spec, mode, apiBaseUr
       const contentType = requestContentType(op)
       const multipart = contentType === 'multipart/form-data'
       const encoded = contentType === 'application/x-www-form-urlencoded'
-      const headers = buildRequestHeaders(groupedParams, paramValues, authToken, multipart ? '' : contentType, authentication)
+      const headers = buildRequestHeaders(groupedParams, paramValues, authToken, contentType, authentication, customHeaders)
       if (!Object.keys(headers).some(name => name.toLowerCase() === 'accept')
         && Object.values(op?.responses || {}).some(response => response.content?.['text/event-stream'])) {
         headers.Accept = 'text/event-stream'
@@ -91,7 +91,7 @@ export function useApiRequest({ authToken, authentication, spec, mode, apiBaseUr
         setLoading(false)
       }
     }
-  }, [authToken, authentication, spec, mode, apiBaseUrl])
+  }, [authToken, authentication, customHeaders, spec, mode, apiBaseUrl])
   const cancelRequest = useCallback(() => activeRequest.current?.abort(), [])
   const clearResponse = useCallback(() => setResponseData(null), [])
   return { loading, responseData, sendRequest, cancelRequest, clearResponse }

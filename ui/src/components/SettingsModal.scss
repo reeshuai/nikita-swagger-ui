@@ -166,3 +166,38 @@
 .settings-footer .modal-btn { display: inline-flex; align-items: center; gap: 7px; }
 .settings-footer .settings-cache-clear { color: var(--accent-error); }
 .setting-cache-error { color: var(--accent-error); font-size: 12px; margin-top: 12px; }
+
+.settings-headers-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  h4 { margin: 0; }
+}
+.settings-header-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 28px;
+  align-items: center;
+  gap: 8px;
+}
+.settings-header-input {
+  min-width: 0;
+  min-height: 0;
+  height: 32px;
+  padding: 6px 8px;
+}
+.settings-header-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  &:hover:not(:disabled) { background: var(--input-bg); color: var(--text-primary); }
+  &:focus-visible { outline: 2px solid var(--accent-info); outline-offset: 1px; }
+  &:disabled { opacity: 0.5; cursor: default; }
+}

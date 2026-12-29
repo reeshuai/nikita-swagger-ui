@@ -111,7 +111,7 @@ Proxied GET/HEAD API responses retain upstream cache headers and validators such
 
 The test panel supports `text/event-stream` (SSE) in direct and proxy modes, including POST requests with bodies and tokens. Raw events appear incrementally and can be stopped, copied, downloaded, or expanded to view all received content; long streams preview the latest content. Received content is preserved after stopping, timeouts, or disconnections. SSE times out after 30 seconds without data in the browser; the proxy uses the service's `proxyTimeoutMs` as its inactivity timeout. Data and heartbeats reset these timers, so active streams are not cut off based on their total duration.
 
-Tokens and request parameters are stored in the current browser, scoped by service and document.
+Tokens, custom headers, and request parameters are stored in the current browser, scoped by service and document (shared across that service's API environments). Service settings supports adding and removing Header key/value pairs. Saved custom headers apply to test requests in both connection modes and all language examples, not Swagger JSON downloads. Names are case-insensitive; custom values override matching token and operation headers. Multipart requests always generate their own Content-Type boundary. Browser-controlled headers such as Cookie and Host cannot be customized; direct mode also requires the API server's CORS policy to allow the headers. Clear all caches in service settings to remove these locally stored credentials and headers.
 
 ### Environment variables
 

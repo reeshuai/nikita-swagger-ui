@@ -79,13 +79,50 @@ export function buildRequestUrl(apiBaseUrl, path, groupedParams, paramValues, au
   return `${url}${query.size ? `?${query}` : ''}`
 }
 
-export function buildRequestHeaders(groupedParams, paramValues, authToken, contentType, authentication) {
+const browserControlledHeaders = new Set([
+  'accept-charset', 'accept-encoding', 'access-control-request-headers', 'access-control-request-method',
+  'connection', 'content-length', 'cookie', 'cookie2', 'date', 'dnt', 'expect', 'host',
+  'keep-alive', 'origin', 'permissions-policy', 'referer', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'via',
+])
+
+export function normalizeCustomHeaders(rows = []) {
+  if (!Array.isArray(rows)) throw new Error('自定义 Header 格式错误。')
+  const seen = new Set()
+  return rows.flatMap((row, index) => {
+    const key = String(row?.key ?? '').trim()
+    const value = String(row?.value ?? '')
+    const label = `第 ${index + 1} 个 Header`
+    if (!key && !value.trim()) return []
+    if (!key || !/^[!#$%&'*+\-.^_`|~\da-z]+$/i.test(key)) {
+      throw new Error(`${label} 的名称无效，请使用合法的 HTTP 请求头名称。`)
+    }
+    const name = key.toLowerCase()
+    if (browserControlledHeaders.has(name) || /^(sec-|proxy-)/.test(name)) {
+      throw new Error(`${label} 由浏览器控制，不能自定义。`)
+    }
+    if (seen.has(name)) throw new Error(`${label} 的名称重复（不区分大小写）。`)
+    if (/[\r\n\0]/.test(value)) throw new Error(`${label} 的值不能包含换行或空字符。`)
+    let normalized
+    try {
+      normalized = new Headers([[key, value]]).get(key)
+    } catch {
+      throw new Error(`${label} 的值无效，请对非 HTTP 字符进行编码。`)
+    }
+    seen.add(name)
+    return [{ key, value: normalized }]
+  })
+}
+
+export function buildRequestHeaders(groupedParams, paramValues, authToken, contentType, authentication, customHeaders = []) {
   const headers = new Headers(tokenHeaders(authToken, authentication))
   if (contentType) headers.set('Content-Type', contentType)
   for (const param of groupedParams.header || []) {
     const value = paramValues[`header_${param.name}`]
     if (hasValue(value)) headers.set(param.name, value)
   }
+  for (const { key, value } of customHeaders) headers.set(key, value)
+  // FormData must generate its own boundary, even when a header is explicitly configured.
+  if (contentType === 'multipart/form-data') headers.delete('Content-Type')
   return Object.fromEntries(headers)
 }
 

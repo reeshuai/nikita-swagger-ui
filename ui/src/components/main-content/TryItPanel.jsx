@@ -49,6 +49,7 @@ function TryItPanel({
   onParamChange,
   authToken,
   authentication,
+  customHeaders,
   styles,
   theme,
   loading,
@@ -139,6 +140,7 @@ function TryItPanel({
     op,
     authToken,
     authentication,
+    customHeaders,
   })
 
   const handleCopyCode = async () => {

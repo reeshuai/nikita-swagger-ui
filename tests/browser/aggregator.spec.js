@@ -146,6 +146,7 @@ test('service settings clear application caches across services and reload defau
   const productScope = `${baseline.spes[1].id}:${baseline.spes[1].swaggerJsonUrl}`
   await page.evaluate(({ visaScope, productScope }) => {
     localStorage.setItem('aggregator.tokens', JSON.stringify({ [visaScope]: 'visa-token', [productScope]: 'product-token' }))
+    localStorage.setItem('aggregator.headers', JSON.stringify({ [visaScope]: [{ key: 'X-Tenant', value: 'cached-tenant' }] }))
     localStorage.setItem(`aggregator.params:${visaScope}:GET:/items/{id}`, JSON.stringify({ paramValues: { path_id: 'cached-id' } }))
     localStorage.setItem(`aggregator.params:${productScope}:GET:/old-path`, JSON.stringify({ paramValues: { path_id: 'old-id' } }))
     localStorage.setItem('aggregator.theme', JSON.stringify('dark'))
@@ -173,14 +174,171 @@ test('service settings clear application caches across services and reload defau
   expect(new URL(page.url()).hash).toBe('')
   expect(await page.evaluate(({ productScope }) => ({
     tokens: JSON.parse(localStorage.getItem('aggregator.tokens')),
+    headers: JSON.parse(localStorage.getItem('aggregator.headers')),
     oldParams: localStorage.getItem(`aggregator.params:${productScope}:GET:/old-path`),
     appSession: sessionStorage.getItem('aggregator.session'),
     unrelated: localStorage.getItem('unrelated-setting'),
     unrelatedSession: sessionStorage.getItem('unrelated-session'),
-  }), { productScope })).toEqual({ tokens: {}, oldParams: null, appSession: null, unrelated: 'keep', unrelatedSession: 'keep' })
+  }), { productScope })).toEqual({ tokens: {}, headers: {}, oldParams: null, appSession: null, unrelated: 'keep', unrelatedSession: 'keep' })
   expect(configRequests).toEqual([])
   await page.getByRole('button', { name: '服务设置', exact: true }).click()
   await expect(page.getByLabel('Bearer Token', { exact: true })).toHaveValue('')
+})
+
+for (const mode of ['proxy', 'direct']) {
+  test(`service custom headers persist, stay isolated and apply to requests and examples (${mode})`, async ({ page, request }) => {
+    const saved = await request.put('/api/aggregator/config', { data: {
+      ...baseline, spes: baseline.spes.map(service => ({ ...service, mode })),
+    } })
+    expect(saved.ok()).toBeTruthy()
+    const errors = []
+    const documentHeaders = []
+    page.on('pageerror', error => errors.push(error.message))
+    page.on('request', req => {
+      if (new URL(req.url()).pathname.endsWith('/document') || req.url().includes('/visa/swagger.json')) {
+        documentHeaders.push(req.headers())
+      }
+    })
+    await page.goto('/')
+    await page.getByLabel('path id', { exact: true }).fill('custom-headers')
+    await page.getByLabel('header X-Tenant', { exact: true }).fill('endpoint-tenant')
+    await page.getByRole('button', { name: '服务设置', exact: true }).click()
+    await page.getByLabel('Bearer Token', { exact: true }).fill('base-token')
+    const tenant = 'tenant "alpha"\\beta\'s'
+    const headers = [
+      ['X-Tenant', tenant], ['X-Trace-Id', 'trace-123'], ['Authorization', 'ApiKey custom'], ['X-Empty', ''],
+    ]
+    for (const [index, [key, value]] of headers.entries()) {
+      if (index) await page.getByRole('button', { name: '添加 Header', exact: true }).click()
+      await page.getByLabel(`Header key ${index + 1}`, { exact: true }).fill(key)
+      await page.getByLabel(`Header value ${index + 1}`, { exact: true }).fill(value)
+    }
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.locator('.code-box')).toContainText('x-trace-id: trace-123')
+    for (const language of ['java', 'go', 'python', 'nodejs']) {
+      await page.getByRole('button', { name: language, exact: true }).click()
+      await expect(page.locator('.code-box')).toContainText(JSON.stringify(tenant))
+      await expect(page.locator('.code-box')).toContainText('ApiKey custom')
+      await expect(page.locator('.code-box')).toContainText('x-trace-id')
+    }
+    await page.getByRole('button', { name: 'send request', exact: true }).click()
+    const response = page.locator('.response-display code')
+    await expect(response).toContainText('"authorization": "ApiKey custom"')
+    expect(JSON.parse(await response.textContent())).toMatchObject({
+      tenant, headers: { 'x-trace-id': 'trace-123', 'x-empty': '' },
+    })
+    await page.reload()
+    await page.getByRole('button', { name: '服务设置', exact: true }).click()
+    await expect(page.getByLabel('Header value 1', { exact: true })).toHaveValue(tenant)
+    await page.getByLabel('Header value 1', { exact: true }).fill('unsaved')
+    await page.getByRole('button', { name: '关闭设置', exact: true }).click()
+    await page.getByRole('button', { name: '服务设置', exact: true }).click()
+    await expect(page.getByLabel('Header value 1', { exact: true })).toHaveValue(tenant)
+    await page.getByRole('button', { name: '删除 Header 2', exact: true }).click()
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('.code-box')).not.toContainText('trace-123')
+    await page.getByRole('button', { name: 'send request', exact: true }).click()
+    await expect(response).not.toContainText('trace-123')
+    await selectService(page, 'product-api')
+    await page.getByLabel('path id', { exact: true }).fill('other-service')
+    await page.getByRole('button', { name: 'send request', exact: true }).click()
+    await expect(response).toContainText('other-service')
+    expect(JSON.parse(await response.textContent()).tenant).toBe('')
+    await page.getByRole('button', { name: '服务设置', exact: true }).click()
+    await expect(page.getByLabel('Header key 1', { exact: true })).toHaveValue('')
+    await page.getByRole('button', { name: '关闭设置', exact: true }).click()
+    await selectService(page, 'visa-api')
+    await expect(page.locator('.code-box')).toContainText('ApiKey custom')
+    expect(documentHeaders.length).toBeGreaterThan(0)
+    for (const header of documentHeaders) {
+      expect(header['x-tenant']).toBeUndefined()
+      expect(header['x-trace-id']).toBeUndefined()
+      expect(header.authorization).not.toBe('ApiKey custom')
+    }
+    expect(errors).toEqual([])
+  })
+}
+
+test('custom header editor validates drafts and stays aligned in both themes and small screens', async ({ page }, testInfo) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: '服务设置', exact: true }).click()
+  await page.getByLabel('Header value 1', { exact: true }).fill('value')
+  const save = page.getByRole('button', { name: '保存', exact: true })
+  await save.click()
+  await expect(page.getByRole('alert')).toContainText('名称无效')
+  await page.getByLabel('Header key 1', { exact: true }).fill('Host')
+  await save.click()
+  await expect(page.getByRole('alert')).toContainText('浏览器控制')
+  await page.getByLabel('Header key 1', { exact: true }).fill('X-Tenant')
+  await page.getByRole('button', { name: '添加 Header', exact: true }).click()
+  await page.getByLabel('Header key 2', { exact: true }).fill('x-tenant')
+  await save.click()
+  await expect(page.getByRole('alert')).toContainText('名称重复')
+  await page.getByRole('button', { name: '删除 Header 2', exact: true }).click()
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(theme => document.documentElement.setAttribute('data-theme', theme), theme)
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 })
+      const dialog = page.getByRole('dialog')
+      expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBeTruthy()
+      const boxes = await page.locator('.settings-header-row').first().locator('input,button')
+        .evaluateAll(elements => elements.map(element => {
+          const box = element.getBoundingClientRect()
+          return { x: box.x, right: box.right, center: box.y + box.height / 2 }
+        }))
+      expect(Math.max(...boxes.map(box => box.center)) - Math.min(...boxes.map(box => box.center))).toBeLessThan(1)
+      expect(boxes[0].right).toBeLessThan(boxes[1].x)
+      expect(boxes[1].right).toBeLessThan(boxes[2].x)
+      await expect(save).toBeInViewport()
+      await page.screenshot({ path: testInfo.outputPath(`custom-headers-${theme}-${width}.png`) })
+    }
+  }
+  await save.click()
+  await page.reload()
+  await page.getByRole('button', { name: '服务设置', exact: true }).click()
+  await expect(page.getByLabel('Header key 1', { exact: true })).toHaveValue('X-Tenant')
+  await page.getByRole('button', { name: '删除 Header 1', exact: true }).click()
+  await save.click()
+  await page.getByRole('button', { name: '服务设置', exact: true }).click()
+  await expect(page.getByLabel('Header key 1', { exact: true })).toHaveValue('')
+})
+
+test('custom headers preserve multipart boundaries and explicit SSE Accept headers', async ({ page, request }) => {
+  await page.route(/\/document\?/, async route => {
+    const response = await route.fetch()
+    const document = await response.json()
+    document.paths['/events/finite'] = { post: {
+      tags: ['Streams'], responses: { 200: { description: 'Events', content: { 'text/event-stream': { schema: { type: 'string' } } } } },
+    } }
+    await route.fulfill({ response, json: document })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: '服务设置', exact: true }).click()
+  for (const [index, [key, value]] of [
+    ['Content-Type', 'application/json'], ['Accept', 'text/event-stream; custom=1'], ['X-Trace-Id', 'stream-trace'],
+  ].entries()) {
+    if (index) await page.getByRole('button', { name: '添加 Header', exact: true }).click()
+    await page.getByLabel(`Header key ${index + 1}`, { exact: true }).fill(key)
+    await page.getByLabel(`Header value ${index + 1}`, { exact: true }).fill(value)
+  }
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await page.getByRole('button', { name: /POST.*\/upload/ }).click()
+  await page.locator('input[type="file"]').setInputFiles({ name: 'test.txt', mimeType: 'text/plain', buffer: Buffer.from('file contents') })
+  await expect(page.locator('.code-box')).not.toContainText('content-type: application/json')
+  await page.getByRole('button', { name: 'send request', exact: true }).click()
+  const response = page.locator('.response-display code')
+  await expect(response).toContainText('file contents')
+  const uploaded = JSON.parse(await response.textContent())
+  expect(uploaded.headers['content-type']).toMatch(/^multipart\/form-data; boundary=/)
+  expect(uploaded.headers['x-trace-id']).toBe('stream-trace')
+  await page.getByRole('button', { name: /POST.*\/events\/finite/ }).click()
+  await page.getByRole('button', { name: 'send request', exact: true }).click()
+  await expect(response).toContainText('data: [DONE]')
+  const records = await (await request.get(`${baseline.spes[0].apiBaseUrls.dev}/__event-requests`)).json()
+  expect(records.at(-1)).toMatchObject({
+    accept: 'text/event-stream; custom=1', headers: { 'x-trace-id': 'stream-trace' },
+  })
 })
 
 test('remembers code collapse across languages, endpoints, services and page reloads', async ({ page }) => {

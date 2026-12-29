@@ -12,6 +12,7 @@ export function useCodeExamples({
   op,
   authToken,
   authentication,
+  customHeaders,
 }) {
   return useMemo(() => {
     if (!path || !method) {
@@ -24,7 +25,7 @@ export function useCodeExamples({
     const url = buildRequestUrl(apiBaseUrl, path, groupedParams, paramValues, exampleToken, authentication)
 
     // Build headers
-    const requestHeaders = buildRequestHeaders(groupedParams, paramValues, exampleToken, isMultipartRequest ? '' : requestContentType(op), authentication)
+    const requestHeaders = buildRequestHeaders(groupedParams, paramValues, exampleToken, requestContentType(op), authentication, customHeaders)
 
     // Build query params (handles nested params)
     const queryString = ''
@@ -73,7 +74,7 @@ ${multipartData.map(item => {
             .uri(URI.create(url))
             .method("${method.toUpperCase()}", body);
 
-${Object.entries(requestHeaders).map(([k, v]) => `        builder.header("${k}", "${v}");`).join('\n')}
+${Object.entries(requestHeaders).map(([k, v]) => `        builder.header(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('\n')}
 
         HttpResponse<String> response = client.send(
             builder.build(),
@@ -97,7 +98,7 @@ public class ApiRequest {
         String url = "${url}${queryString}";
 
         Map<String, String> headers = new HashMap<>();
-        ${Object.entries(requestHeaders).map(([k, v]) => `headers.put("${k}", "${v}");`).join('\n        ')}
+        ${Object.entries(requestHeaders).map(([k, v]) => `headers.put(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('\n        ')}
 
         HttpRequest.Builder builder = HttpRequest.newBuilder()
             .uri(URI.create(url))
@@ -155,7 +156,7 @@ ${multipartData.map(item => {
         panic(err)
     }
 
-${Object.entries(requestHeaders).map(([k, v]) => `    req.Header.Set("${k}", "${v}")`).join('\n')}
+${Object.entries(requestHeaders).map(([k, v]) => `    req.Header.Set(${JSON.stringify(k)}, ${JSON.stringify(v)})`).join('\n')}
     req.Header.Set("Content-Type", writer.FormDataContentType())
 
     resp, err := client.Do(req)
@@ -188,7 +189,7 @@ ${requestBodySchema ? `    payload := []byte(\`${requestBody}\`)` : ''}
         panic(err)
     }
 
-${Object.entries(requestHeaders).map(([k, v]) => `    req.Header.Set("${k}", "${v}")`).join('\n')}
+${Object.entries(requestHeaders).map(([k, v]) => `    req.Header.Set(${JSON.stringify(k)}, ${JSON.stringify(v)})`).join('\n')}
 
     resp, err := client.Do(req)
     if err != nil {
@@ -211,7 +212,7 @@ ${Object.entries(requestHeaders).map(([k, v]) => `    req.Header.Set("${k}", "${
 url = "${url}${queryString}"
 
 headers = {
-${Object.entries(requestHeaders).map(([k, v]) => `    "${k}": "${v}"`).join(',\n')}
+${Object.entries(requestHeaders).map(([k, v]) => `    ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n')}
 }
 
 files = {
@@ -237,7 +238,7 @@ import requests
 url = "${url}${queryString}"
 
 headers = {
-${Object.entries(requestHeaders).map(([k, v]) => `    "${k}": "${v}"`).join(',\n')}
+${Object.entries(requestHeaders).map(([k, v]) => `    ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n')}
 }
 ${requestBodySchema ? `
 payload = json.loads(${JSON.stringify(requestBody)})
@@ -271,7 +272,7 @@ ${multipartData.map(item => {
 const options = {
   method: '${method.toUpperCase()}',
   headers: {
-${Object.entries(requestHeaders).map(([k, v]) => `    '${k}': '${v}'`).join(',\n')}
+${Object.entries(requestHeaders).map(([k, v]) => `    ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n')}
   },
   body: formData
 };
@@ -287,7 +288,7 @@ const url = "${url}${queryString}";
 const options = {
   method: '${method.toUpperCase()}',
   headers: {
-${Object.entries(requestHeaders).map(([k, v]) => `    '${k}': '${v}'`).join(',\n')}
+${Object.entries(requestHeaders).map(([k, v]) => `    ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n')}
   }${requestBodySchema ? `,
   body: ${JSON.stringify(requestBody)}` : ''}
 };
@@ -299,7 +300,7 @@ fetch(url, options)
     }
 
     return { curl, java, go: goCode, nodejs, python }
-  }, [method, path, requestBody, paramValues, groupedParams, apiBaseUrl, multipartSchema, requestBodySchema, op, authToken, authentication])
+  }, [method, path, requestBody, paramValues, groupedParams, apiBaseUrl, multipartSchema, requestBodySchema, op, authToken, authentication, customHeaders])
 }
 
 export default useCodeExamples
