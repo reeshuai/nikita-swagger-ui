@@ -47,6 +47,98 @@ test('sidebar and endpoint method badges share theme-aware colors and shape', as
   expect(backgrounds[0]).not.toBe(backgrounds[1])
 })
 
+test('request and response fields visibly distinguish nullable from optional and required', async ({ page }, testInfo) => {
+  await page.route(/\/document\?/, async route => {
+    const response = await route.fetch()
+    const document = await response.json()
+    const schema = {
+      type: 'object',
+      nullable: true,
+      required: ['requiredNull'],
+      properties: {
+        requiredNull: { type: 'string', nullable: true, description: 'Required but accepts null' },
+        optionalNull: { type: 'integer', nullable: true },
+        notNull: { type: 'string', nullable: false },
+        optional: { type: 'string' },
+        metadata: { type: 'object', nullable: true, properties: { region: { type: 'string', nullable: true } } },
+        tags: { type: 'array', nullable: true, items: { type: 'string' } },
+        records: { type: 'array', nullable: true, items: { type: 'object', properties: { active: { type: 'boolean', nullable: true } } } },
+        reference: { $ref: '#/components/schemas/NullableRecord', nullable: true },
+        inherited: { $ref: '#/components/schemas/NullableValue' },
+      },
+    }
+    document.components.schemas.NullableRecord = { type: 'object', properties: { value: { type: 'string' } } }
+    document.components.schemas.NullableValue = { type: 'string', nullable: true }
+    document.paths = {
+      '/nullable': { post: {
+        tags: ['Nullable'], summary: 'Nullable fields',
+        requestBody: { content: { 'application/json': { schema } } },
+        responses: { 200: { description: 'OK', content: { 'application/json': { schema } } } },
+      } },
+      '/nullable-form': { post: {
+        tags: ['Nullable'],
+        requestBody: { content: { 'multipart/form-data': { schema: {
+          type: 'object', properties: {
+            note: { type: 'string', nullable: true },
+            file: { type: 'string', format: 'binary', nullable: false },
+          },
+        } } } },
+        responses: { 204: { description: 'No content' } },
+      } },
+    }
+    await route.fulfill({ response, json: document })
+  })
+  await page.goto('/?service=visa-api&endpoint=POST+%2Fnullable')
+  const sections = page.locator('.doc-panel .params-section')
+  await expect(sections).toHaveCount(2)
+  const rowFor = (section, name) => section.locator('.param-row').filter({
+    has: page.locator('.param-name').filter({ hasText: new RegExp(`^${name}\\??\\*?$`) }),
+  }).first()
+  const colors = []
+  for (const theme of ['light', 'dark']) {
+    if (theme === 'dark') await page.getByRole('button', { name: '切换主题', exact: true }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+    for (const section of await sections.all()) {
+      await expect(section.locator('.params-header .param-nullable')).toHaveCount(0)
+      await expect(section.locator('.param-type .param-nullable')).toHaveCount(0)
+      for (const name of ['requiredNull', 'optionalNull', 'metadata', 'region', 'tags', 'records', 'active', 'reference', 'inherited']) {
+        const badge = rowFor(section, name).locator('.param-name > .param-nullable')
+        await expect(badge).toBeVisible()
+        await expect(badge).toHaveText('?')
+        await expect(badge).toHaveAttribute('title', '可空')
+        await expect(badge).toHaveCSS('white-space', 'nowrap')
+      }
+      for (const name of ['notNull', 'optional', 'value']) {
+        await expect(rowFor(section, name).locator('.param-nullable')).toHaveCount(0)
+      }
+      await expect(rowFor(section, 'requiredNull').locator('.required')).toHaveText('*')
+      await expect(rowFor(section, 'requiredNull').locator('.param-name')).toHaveText('requiredNull?*')
+      await expect(rowFor(section, 'optionalNull').locator('.param-name')).toHaveText('optionalNull?')
+      await expect(rowFor(section, 'optionalNull').locator('.required')).toHaveCount(0)
+      const nameBox = await rowFor(section, 'requiredNull').locator('.param-name').boundingBox()
+      const badgeBox = await rowFor(section, 'requiredNull').locator('.param-nullable').boundingBox()
+      expect(Math.abs(nameBox.y + nameBox.height / 2 - badgeBox.y - badgeBox.height / 2)).toBeLessThan(3)
+    }
+    const badge = rowFor(sections.first(), 'requiredNull').locator('.param-nullable')
+    colors.push(await badge.evaluate(element => getComputedStyle(element).color))
+    await page.screenshot({ path: testInfo.outputPath(`nullable-${theme}.png`) })
+  }
+  expect(colors[0]).not.toBe(colors[1])
+  await sections.first().getByRole('button', { name: '折叠字段 metadata', exact: true }).click()
+  await expect(rowFor(sections.first(), 'metadata').locator('.param-nullable')).toBeVisible()
+  await expect(rowFor(sections.first(), 'region')).toHaveCount(0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: '收起测试面板', exact: true }).click()
+  await expect(rowFor(sections.first(), 'requiredNull').locator('.param-nullable')).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('nullable-mobile.png'), fullPage: true })
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await page.getByRole('button', { name: /POST.*\/nullable-form/ }).click()
+  const formSection = page.locator('.doc-panel .params-section').first()
+  await expect(rowFor(formSection, 'note').locator('.param-name')).toHaveText('note?')
+  await expect(rowFor(formSection, 'note').locator('.param-nullable')).toHaveAttribute('title', '可空')
+  await expect(rowFor(formSection, 'file').locator('.param-nullable')).toHaveCount(0)
+})
+
 test('service settings clear application caches across services and reload defaults', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()

@@ -1,6 +1,7 @@
 import React from 'react'
 import SchemaViewer from './SchemaViewer'
 import SchemaCopyActions from './SchemaCopyActions'
+import NullableBadge from './NullableBadge'
 import ChevronDownIcon from '../icons/ChevronDownIcon'
 import { configuredTextStyle } from '../../utils/configuredStyle'
 import { parametersExportSchema } from '../../utils/schemaExport'
@@ -66,6 +67,7 @@ function DocPanel({
                         <div className="param-col-left">
                           <span className="param-name" style={configuredTextStyle(styles, 'param-name', theme)}>
                             {param.name}
+                            <NullableBadge schema={param.resolvedSchema} />
                             {param.required && <span className="required">*</span>}
                           </span>
                           <span className="param-type" style={configuredTextStyle(styles, 'param-type', theme)}>
@@ -152,6 +154,7 @@ function DocPanel({
                     <div className="param-col-left">
                       <span className="param-name" style={configuredTextStyle(styles, 'param-name', theme)}>
                         {fieldName}
+                        <NullableBadge schema={fieldSchema} />
                         {multipartSchema.required?.includes(fieldName) && <span className="required">*</span>}
                       </span>
                       <span className="param-type" style={configuredTextStyle(styles, 'param-type', theme)}>
