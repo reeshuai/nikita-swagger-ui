@@ -109,6 +109,8 @@ Both modes read documents from the configured source (a remote URL or an uploade
 
 Proxied GET/HEAD API responses retain upstream cache headers and validators such as `ETag`, allowing the browser to revalidate cached responses with `If-None-Match` and reuse the body after a `304`. Cache entries vary by Authorization. Configuration, document fetches, and API writes remain `no-store`.
 
+The test panel supports `text/event-stream` (SSE) in direct and proxy modes, including POST requests with bodies and tokens. Raw events appear incrementally and can be stopped, copied, downloaded, or expanded to view all received content; long streams preview the latest content. Received content is preserved after stopping, timeouts, or disconnections. SSE times out after 30 seconds without data in the browser; the proxy uses the service's `proxyTimeoutMs` as its inactivity timeout. Data and heartbeats reset these timers, so active streams are not cut off based on their total duration.
+
 Tokens and request parameters are stored in the current browser, scoped by service and document.
 
 ### Environment variables

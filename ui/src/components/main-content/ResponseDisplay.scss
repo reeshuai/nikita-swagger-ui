@@ -30,7 +30,14 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
 }
+
+.stream-status { font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+.stream-status.receiving { color: var(--accent-info); }
+.stream-status.error, .response-stream-error { color: var(--accent-error); }
+.response-stream-error { font-size: 12px; overflow-wrap: anywhere; }
 
 .response-actions { display: flex; align-items: center; gap: 8px; }
 .response-download {

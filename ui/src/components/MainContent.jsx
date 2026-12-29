@@ -72,7 +72,7 @@ function MainContent({ operation, apiData, spec, apiEnv, apiBaseUrl, mode, style
   }, Object.create(null)), [resolvedParameters])
   const defaultValues = useMemo(() => defaultParamValues(groupedParams, multipartSchema), [groupedParams, multipartSchema])
   const { paramValues, requestBody, setRequestBody, updateParamValue, resetParams, resetRevision } = useEndpointParams(method, path, requestBodyExample, storageScope, defaultValues)
-  const { loading, responseData, sendRequest } = useApiRequest({ authToken, authentication, spec, mode, apiBaseUrl })
+  const { loading, responseData, sendRequest, cancelRequest } = useApiRequest({ authToken, authentication, spec, mode, apiBaseUrl })
   const handleSendRequest = () => {
     if (!enableTryPanel) return
     if (!apiBaseUrl) {
@@ -135,7 +135,7 @@ function MainContent({ operation, apiData, spec, apiEnv, apiBaseUrl, mode, style
         {enableTryPanel && <TryItPanel isCollapsed={isTryPanelCollapsed} method={method} path={path} op={op} apiEnv={apiEnv} apiBaseUrl={apiBaseUrl} requestBodySchema={requestBodySchema}
           multipartSchema={multipartSchema} isMultipartRequest={isMultipartRequest} requestBody={requestBody} onRequestBodyChange={setRequestBody}
           groupedParams={groupedParams} paramValues={paramValues} onParamChange={updateParamValue} authToken={authToken} authentication={authentication} styles={styles} theme={theme}
-          loading={loading} responseData={responseData} onSendRequest={handleSendRequest} onCopyResponse={handleCopyResponse}
+          loading={loading} responseData={responseData} onSendRequest={handleSendRequest} onCancelRequest={cancelRequest} onCopyResponse={handleCopyResponse}
           responseCopySuccess={responseCopySuccess} validationError={validationError} onClearValidationError={() => setValidationError(null)}
           resetRevision={resetRevision} onResetParams={() => { resetParams(); setValidationError(null) }} />}
       </div>

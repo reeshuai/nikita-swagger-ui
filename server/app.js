@@ -35,6 +35,7 @@ function proxyRequest(req, res, target, timeoutMs, allowCache = false) {
   const transport = target.protocol === 'https:' ? https : http
   const headers = cleanHeaders(req.headers, ['host', 'origin', 'referer', 'cookie'])
   const upstream = transport.request(target, { method: req.method, headers }, response => {
+    const eventStream = /^text\/event-stream(?:\s*;|$)/i.test(response.headers['content-type'] || '')
     const responseHeaders = cleanHeaders(response.headers, ['set-cookie'])
     if (allowCache && ['GET', 'HEAD'].includes(req.method)) {
       res.removeHeader('Cache-Control')
@@ -47,7 +48,14 @@ function proxyRequest(req, res, target, timeoutMs, allowCache = false) {
     responseHeaders['x-content-type-options'] = 'nosniff'
     // Do not let an upstream HTML response execute under the aggregator's origin.
     responseHeaders['content-security-policy'] = "sandbox; default-src 'none'"
+    if (eventStream) responseHeaders['x-accel-buffering'] = 'no'
     res.writeHead(response.statusCode || 502, responseHeaders)
+    if (eventStream) {
+      // Keep active SSE connections alive, but still time out stalled streams.
+      timer.refresh()
+      response.on('data', () => timer.refresh())
+      res.flushHeaders()
+    }
     response.on('error', () => res.destroy())
     response.pipe(res)
   })

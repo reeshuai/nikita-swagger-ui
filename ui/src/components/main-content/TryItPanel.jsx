@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import hljs from 'highlight.js/lib/core'
 import json from 'highlight.js/lib/languages/json'
-import { RotateCcw } from 'lucide-react'
+import { RotateCcw, Square } from 'lucide-react'
 import CodeExample from './CodeExample'
 import { useCodeExamples } from '../../hooks/useCodeExamples'
 import { copyText } from '../../utils/clipboard'
@@ -54,6 +54,7 @@ function TryItPanel({
   loading,
   responseData,
   onSendRequest,
+  onCancelRequest,
   onCopyResponse,
   responseCopySuccess,
   validationError,
@@ -258,10 +259,13 @@ function TryItPanel({
       )}
 
       {/* Send Button */}
-      <button className="send-btn" onClick={onSendRequest} disabled={loading || !apiBaseUrl} title={!apiBaseUrl ? `环境 ${apiEnv} 尚未配置接口请求地址` : undefined}>
-        <SendIcon className="send-icon" />
-        {loading ? 'sending...' : 'send request'}
-      </button>
+      <div className="request-send-actions">
+        <button className="send-btn" onClick={onSendRequest} disabled={loading || !apiBaseUrl} title={!apiBaseUrl ? `环境 ${apiEnv} 尚未配置接口请求地址` : undefined}>
+          <SendIcon className="send-icon" />
+          {loading ? 'sending...' : 'send request'}
+        </button>
+        {loading && <button type="button" className="request-cancel-button" aria-label="停止请求" title="停止请求" onClick={onCancelRequest}><Square size={14} /></button>}
+      </div>
 
       {/* Response Display */}
       <ResponseDisplay

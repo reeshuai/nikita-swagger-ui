@@ -113,6 +113,20 @@ async function fixture(t, { mode = 'proxy', adminToken = '', proxyTimeoutMs = 20
   const upstream = http.createServer(async (req, res) => {
     upstreamRequests.push({ method: req.method, url: req.url, headers: req.headers })
     if (req.url === '/slow') return
+    if (req.url.startsWith('/events')) {
+      const record = upstreamRequests.at(-1)
+      const idle = req.url.includes('idle')
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' })
+      res.flushHeaders()
+      res.write(': connected\n\ndata: first\n\n')
+      let count = 0
+      const timer = idle ? null : setInterval(() => {
+        res.write(`id: ${++count}\ndata: 你好 ${count}\n\n`)
+        if (count === 8) res.end('data: [DONE]\n\n')
+      }, 40)
+      res.once('close', () => { clearInterval(timer); record.closed = true })
+      return
+    }
     if (req.url.startsWith('/cached')) {
       const options = new URL(req.url, 'http://localhost').searchParams
       const etag = `"cached-${req.headers.authorization || 'anonymous'}"`
@@ -333,6 +347,48 @@ test('streams multipart uploads and compressed responses', async t => {
   assert.match(upload.body, /filename="hello.txt"/)
   assert.match(upload.body, /file contents/)
   assert.deepEqual(await (await fetch(proxy(`${target}/gzip`))).json(), { gzip: true })
+})
+
+test('proxy flushes SSE headers and chunks and keeps active streams alive past the timeout', async t => {
+  const { target, proxy } = await fixture(t, { proxyTimeoutMs: 180 })
+  const response = await fetch(proxy(`${target}/events`), { method: 'POST', body: '{"prompt":"test"}' })
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('content-type'), 'text/event-stream; charset=utf-8')
+  assert.equal(response.headers.get('x-accel-buffering'), 'no')
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  const first = await reader.read()
+  let text = decoder.decode(first.value, { stream: true })
+  assert.match(text, /data: first/)
+  assert.doesNotMatch(text, /\[DONE\]/)
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    text += decoder.decode(value, { stream: true })
+  }
+  text += decoder.decode()
+  assert.match(text, /data: 你好 8/)
+  assert.match(text, /data: \[DONE\]/)
+})
+
+test('proxy times out idle SSE streams and disconnects upstream when the client stops', async t => {
+  const { target, proxy, upstreamRequests } = await fixture(t, { proxyTimeoutMs: 100 })
+  const idle = await fetch(proxy(`${target}/events-idle`))
+  const idleReader = idle.body.getReader()
+  assert.match(await idleReader.read().then(result => new TextDecoder().decode(result.value)), /data: first/)
+  await assert.rejects(async () => {
+    while (!(await idleReader.read()).done) { /* Wait for the idle timeout. */ }
+  })
+  const controller = new AbortController()
+  const response = await fetch(proxy(`${target}/events`), { signal: controller.signal })
+  const reader = response.body.getReader()
+  await reader.read()
+  controller.abort()
+  await assert.rejects(reader.read())
+  for (let attempt = 0; attempt < 50 && !upstreamRequests.at(-1).closed; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  assert.equal(upstreamRequests.at(-1).closed, true)
 })
 
 test('preserves API cache headers and forwards validators for bodyless 304 responses', async t => {
