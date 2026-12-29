@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { configuredTextStyle } from '../../utils/configuredStyle'
+import NullableBadge from './NullableBadge'
 import './SchemaViewer.scss'
 
 /**
@@ -17,7 +18,7 @@ function SchemaViewer({ schema, prefix = '', level = 0, styles, theme }) {
       <div key={`${prefix}-ref`} className="param-row" style={{ paddingLeft: `${level * 16}px` }}>
         <div className="param-col-left">
           <span className="param-expand-placeholder" aria-hidden="true" />
-          <span className="param-name" style={configuredTextStyle(styles, 'param-name', theme)}>{prefix || refName}</span>
+          <span className="param-name" style={configuredTextStyle(styles, 'param-name', theme)}>{prefix || refName}<NullableBadge schema={schema} /></span>
           <span className="param-type ref-type" style={configuredTextStyle(styles, 'param-type', theme)}>{refName}</span>
         </div>
         <div className="param-col-right">
@@ -52,7 +53,7 @@ function SchemaViewer({ schema, prefix = '', level = 0, styles, theme }) {
           <div className="param-row" style={{ paddingLeft: `${level * 16}px` }}>
             <div className="param-col-left">
               <span className="param-expand-placeholder" aria-hidden="true" />
-              <span className="param-name" style={configuredTextStyle(styles, 'param-name', theme)}>items</span>
+              <span className="param-name" style={configuredTextStyle(styles, 'param-name', theme)}>items<NullableBadge schema={schema} /></span>
               <span className="param-type" style={configuredTextStyle(styles, 'param-type', theme)}>
                 array of {items.type || 'any'}
                 {items.format && ` (${items.format})`}
@@ -75,7 +76,7 @@ function SchemaViewer({ schema, prefix = '', level = 0, styles, theme }) {
         <div key={`${prefix}-array`} className="param-row" style={{ paddingLeft: `${level * 16}px` }}>
           <div className="param-col-left">
             <span className="param-expand-placeholder" aria-hidden="true" />
-            <span className="param-name" style={configuredTextStyle(styles, 'param-name', theme)}>{prefix}</span>
+            <span className="param-name" style={configuredTextStyle(styles, 'param-name', theme)}>{prefix}<NullableBadge schema={schema} /></span>
             <span className="param-type" style={configuredTextStyle(styles, 'param-type', theme)}>
               array of {items.type || 'any'}
               {items.format && ` (${items.format})`}
@@ -94,7 +95,7 @@ function SchemaViewer({ schema, prefix = '', level = 0, styles, theme }) {
         <div className="param-row" style={{ paddingLeft: `${level * 16}px` }}>
           <div className="param-col-left">
             <span className="param-expand-placeholder" aria-hidden="true" />
-            <span className="param-name" style={configuredTextStyle(styles, 'param-name', theme)}>{prefix}</span>
+            <span className="param-name" style={configuredTextStyle(styles, 'param-name', theme)}>{prefix}<NullableBadge schema={schema} /></span>
             <span className="param-type" style={configuredTextStyle(styles, 'param-type', theme)}>
               array of object
               {items.$ref && ` (${items.$ref.replace('#/components/schemas/', '')})`}
@@ -118,7 +119,7 @@ function SchemaViewer({ schema, prefix = '', level = 0, styles, theme }) {
         <div key={`${prefix}-obj-header`} className="param-row" style={{ paddingLeft: `${level * 16}px` }}>
           <div className="param-col-left">
             <span className="param-expand-placeholder" aria-hidden="true" />
-            <span className="param-name" style={configuredTextStyle(styles, 'param-name', theme)}>{prefix}</span>
+            <span className="param-name" style={configuredTextStyle(styles, 'param-name', theme)}>{prefix}<NullableBadge schema={schema} /></span>
             <span className="param-type" style={configuredTextStyle(styles, 'param-type', theme)}>object</span>
           </div>
           <div className="param-col-right">
@@ -160,6 +161,7 @@ function SchemaViewer({ schema, prefix = '', level = 0, styles, theme }) {
                 ><ChevronDown size={13} className={isCollapsed ? 'collapsed' : ''} /></button>}
                 <span className="param-name" style={configuredTextStyle(styles, 'param-name', theme)}>
                   {displayName}
+                  <NullableBadge schema={prop} />
                   {required && <span className="required">*</span>}
                 </span>
                 <span className="param-type" style={configuredTextStyle(styles, 'param-type', theme)}>
@@ -183,6 +185,7 @@ function SchemaViewer({ schema, prefix = '', level = 0, styles, theme }) {
               <span className="param-expand-placeholder" aria-hidden="true" />
               <span className="param-name" style={configuredTextStyle(styles, 'param-name', theme)}>
                 {displayName}
+                <NullableBadge schema={prop} />
                 {required && <span className="required">*</span>}
               </span>
               <span className="param-type" style={configuredTextStyle(styles, 'param-type', theme)}>

@@ -13,6 +13,7 @@ const RESPONSE_DISPLAY_HEIGHT_KEY = 'aggregator.responseDisplayHeight'
 const DEFAULT_RESPONSE_DISPLAY_HEIGHT = 300
 const MIN_RESPONSE_DISPLAY_HEIGHT = 120
 const MAX_RESPONSE_DISPLAY_HEIGHT = 1000
+const STREAM_STATUS = { receiving: '接收中', completed: '已结束', stopped: '已停止', error: '接收失败' }
 
 function getResponseDisplayHeight() {
   const height = readStorage(RESPONSE_DISPLAY_HEIGHT_KEY, null)
@@ -30,6 +31,7 @@ function ResponseDisplay({ responseData, onCopy, copySuccess }) {
   const expandButtonRef = useRef(null)
   const wasExpandedRef = useRef(false)
   const resizingRef = useRef(false)
+  const followStreamRef = useRef(true)
   const [displayBoxHeight, setDisplayBoxHeight] = useState(getResponseDisplayHeight)
   const [isExpanded, setIsExpanded] = useState(false)
 
@@ -80,11 +82,15 @@ function ResponseDisplay({ responseData, onCopy, copySuccess }) {
 
   useEffect(() => {
     const code = codeRef.current
+    if (!responseData) followStreamRef.current = true
     if (!code || !responseData || responseData.error) return
     code.textContent = isExpanded ? responseData.text : responseData.preview
     code.removeAttribute('data-highlighted')
     code.className = responseData.highlight ? 'language-json' : 'language-plaintext'
     if (responseData.highlight) hljs.highlightElement(code)
+    if (responseData.streamState && followStreamRef.current && displayBoxRef.current) {
+      displayBoxRef.current.scrollTop = displayBoxRef.current.scrollHeight
+    }
   }, [responseData, isExpanded])
 
   const downloadResponse = () => {
@@ -113,9 +119,10 @@ function ResponseDisplay({ responseData, onCopy, copySuccess }) {
           ) : (
             <span className="status-badge">waiting</span>
           )}
+          {responseData?.streamState && <span className={`stream-status ${responseData.streamState}`} role="status">SSE · {STREAM_STATUS[responseData.streamState]}</span>}
         </div>
         <div className="response-actions">
-        {responseData?.truncated && <button type="button" className="response-download" aria-label="下载完整响应" title="下载完整响应" onClick={downloadResponse}><Download size={13} /></button>}
+        {(responseData?.truncated || responseData?.streamState) && <button type="button" className="response-download" aria-label="下载完整响应" title="下载完整响应" onClick={downloadResponse}><Download size={13} /></button>}
         {responseData && <button
           type="button"
           className="response-expand"
@@ -140,8 +147,12 @@ function ResponseDisplay({ responseData, onCopy, copySuccess }) {
         </button>
         </div>
       </div>
-      {responseData?.truncated && <div className="response-preview-notice" role="status">{isExpanded ? `已显示完整响应内容，共 ${responseData.text.length.toLocaleString()} 个字符。` : '仅预览部分响应，可复制、下载、全屏展示完整内容。'}</div>}
-      <div className="response-display-box" ref={displayBoxRef} tabIndex={isExpanded ? 0 : undefined} onPointerDown={startResize} style={!isExpanded && displayBoxHeight ? { height: `${displayBoxHeight}px` } : undefined}>
+      {responseData?.streamError && <div className="response-stream-error" role="alert">{responseData.streamError}</div>}
+      {responseData?.truncated && <div className="response-preview-notice" role="status">{isExpanded ? `已显示完整响应内容，共 ${responseData.text.length.toLocaleString()} 个字符。` : responseData.streamState ? '仅预览最新响应，可复制、下载、全屏展示完整内容。' : '仅预览部分响应，可复制、下载、全屏展示完整内容。'}</div>}
+      <div className="response-display-box" ref={displayBoxRef} tabIndex={isExpanded ? 0 : undefined} onPointerDown={startResize} onScroll={event => {
+        const box = event.currentTarget
+        followStreamRef.current = box.scrollHeight - box.scrollTop - box.clientHeight < 40
+      }} style={!isExpanded && displayBoxHeight ? { height: `${displayBoxHeight}px` } : undefined}>
         <pre className={`code-block${responseData?.truncated ? ' response-preview' : ''}`}>
           {responseData ? (
             responseData.error ? (

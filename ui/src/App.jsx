@@ -4,6 +4,7 @@ import { AGGREGATOR_PATH, DEFAULT_UI_CONFIG, MIN_SIDEBAR_WIDTH, normalizeConfig 
 import { clearAppCache, documentUrl, parseEndpoints, readStorage, writeStorage } from './utils/aggregator'
 import { normalizeDocument } from './utils/document'
 import { getTokenAuthentication } from './utils/auth'
+import { normalizeCustomHeaders } from './utils/request'
 import Sidebar from './components/Sidebar'
 import MainContent from './components/MainContent'
 import SettingsModal from './components/SettingsModal'
@@ -20,6 +21,7 @@ function App() {
   const [selectedId, setSelectedId] = useState(() => initialParams.get('service') || readStorage('aggregator.service', ''))
   const [selectedEndpoints, setSelectedEndpoints] = useState(() => readStorage('aggregator.endpoints', {}))
   const [tokens, setTokens] = useState(() => readStorage('aggregator.tokens', {}))
+  const [serviceHeaders, setServiceHeaders] = useState(() => readStorage('aggregator.headers', {}))
   const [theme, setTheme] = useState(() => readStorage('aggregator.theme', 'light'))
   const [tryPanelCollapsed, setTryPanelCollapsed] = useState(() => readStorage('aggregator.tryPanelCollapsed', false) === true)
   const [selectedApiEnv, setSelectedApiEnv] = useState(() => readStorage('aggregator.apiEnv', ''))
@@ -47,6 +49,9 @@ function App() {
   const source = spec?.swaggerJsonUrl || ''
   const scope = spec ? `${spec.id}:${spec.swaggerJsonSource === 'file' ? `file:${spec.swaggerJsonFileId || 'uploaded'}` : source}` : ''
   const authToken = tokens[scope] || ''
+  const customHeaders = useMemo(() => {
+    try { return normalizeCustomHeaders(serviceHeaders?.[scope]) } catch { return [] }
+  }, [serviceHeaders, scope])
   const documentKey = `${scope}:${mode}:${documentRevision}:${authToken}`
   const documentLabel = spec?.swaggerJsonSource === 'file' ? `本地文件：${spec.swaggerJsonFileName || 'Swagger JSON'}` : source || '服务文档聚合'
   const activeDocument = documentState.key === documentKey ? documentState : { data: null, error: null, loading: true }
@@ -132,6 +137,7 @@ function App() {
     window.history.replaceState(null, '', `${window.location.pathname}?${params}${window.location.hash}`)
   }, [spec, selectedEndpoint, apiData])
   useEffect(() => { writeStorage('aggregator.tokens', tokens) }, [tokens])
+  useEffect(() => { writeStorage('aggregator.headers', serviceHeaders) }, [serviceHeaders])
   useEffect(() => { writeStorage('aggregator.endpoints', selectedEndpoints) }, [selectedEndpoints])
   useEffect(() => { writeStorage('aggregator.sidebarWidth', effectiveSidebarWidth) }, [effectiveSidebarWidth])
   useEffect(() => { if (apiEnv) writeStorage('aggregator.apiEnv', apiEnv) }, [apiEnv])
@@ -216,12 +222,15 @@ function App() {
           <div className="document-loading" role="status"><LoaderCircle className="spin" size={24} /><span>{configState.loading ? '加载服务配置…' : '加载接口文档…'}</span></div>
         ) : (
           <MainContent key={`${scope}:${selectedEndpoint}:${apiEnv}:${apiBaseUrl}`} operation={selectedOperation} apiData={apiData} spec={spec} apiEnv={apiEnv} apiBaseUrl={apiBaseUrl} mode={mode} styles={config?.styles} theme={theme} storageScope={scope}
-            authToken={authToken} authentication={authentication} enableTryPanel={enableTryPanel} isTryPanelCollapsed={tryPanelCollapsed} hasApiData={!!apiData}
+            authToken={authToken} authentication={authentication} customHeaders={customHeaders} enableTryPanel={enableTryPanel} isTryPanelCollapsed={tryPanelCollapsed} hasApiData={!!apiData}
             error={error || (!spec ? '请通过管理页面添加服务。' : null)} onRetry={retry} />
         )}
       </div>
       {isSettingsOpen && <SettingsModal key={`${scope}:${apiEnv}`} isOpen onClose={() => setIsSettingsOpen(false)} token={authToken} authentication={authentication}
-        onSaveToken={value => setTokens(previous => ({ ...previous, [scope]: value }))} spec={spec} mode={mode} apiEnv={apiEnv} apiBaseUrl={apiBaseUrl}
+        customHeaders={customHeaders} onSave={({ token, headers }) => {
+          setTokens(previous => ({ ...previous, [scope]: token }))
+          setServiceHeaders(previous => ({ ...previous, [scope]: headers }))
+        }} spec={spec} mode={mode} apiEnv={apiEnv} apiBaseUrl={apiBaseUrl}
         onClearCache={() => { clearAppCache(); window.location.replace(window.location.pathname) }}
         onReloadConfig={() => { setConfigRevision(value => value + 1); setIsSettingsOpen(false) }} />}
       {isExportOpen && apiData && <ExportModal isOpen onClose={() => setIsExportOpen(false)} apiData={apiData} />}

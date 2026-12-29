@@ -214,11 +214,7 @@ function ServiceDrawer({ title, children, error, notice, uploading, onClose, onC
       if (opener?.isConnected) opener.focus({ preventScroll: true })
     }
   }, [])
-  return <dialog ref={dialogRef} className="admin-service-drawer" aria-labelledby="service-drawer-title" onCancel={event => { event.preventDefault(); onClose() }} onClick={event => {
-    if (event.target !== event.currentTarget) return
-    const bounds = event.currentTarget.getBoundingClientRect()
-    if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) onClose()
-  }}>
+  return <dialog ref={dialogRef} className="admin-service-drawer" aria-labelledby="service-drawer-title" onCancel={event => { event.preventDefault(); onClose() }}>
     <form className="admin-main admin-service-drawer-form" onSubmit={event => { event.preventDefault(); onConfirm() }}>
       <header className="admin-service-drawer-header"><div><h2 id="service-drawer-title">{title}</h2><p>配置服务来源、环境地址及请求方式</p></div><button type="button" className="icon-button" aria-label="关闭服务抽屉" onClick={onClose}><X size={18} /></button></header>
       <div className="admin-service-drawer-body" ref={bodyRef}>
@@ -385,6 +381,10 @@ function AdminPage() {
     setServiceEditor({ index, draft, initialDraft: JSON.stringify(draft), error: '', notice: '', uploading: false })
   }
   const closeServiceEditor = () => {
+    if (serviceEditor && (serviceEditor.uploading || JSON.stringify(serviceEditor.draft) !== serviceEditor.initialDraft)
+      && !window.confirm(serviceEditor.uploading
+        ? 'Swagger JSON 正在上传，关闭将中断上传并丢失未确认的修改。确定关闭吗？'
+        : '服务有未确认的修改，关闭将丢失这些内容。确定关闭吗？')) return
     uploadController.current?.abort()
     setServiceEditor(null)
   }

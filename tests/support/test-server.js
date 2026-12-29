@@ -9,9 +9,10 @@ import { ConfigStore } from '../../server/config-store.js'
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const temporary = await mkdtemp(path.join(os.tmpdir(), 'swagger-browser-'))
 const cacheRequests = []
+const eventRequests = []
 const mocks = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*')
-  res.setHeader('Access-Control-Allow-Headers', 'Authorization,Content-Type,X-Tenant')
+  res.setHeader('Access-Control-Allow-Headers', 'Authorization,Content-Type,X-Tenant,X-Trace-Id,X-Empty')
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,PATCH,OPTIONS')
   if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return }
   res.setHeader('Content-Type', 'application/json')
@@ -19,6 +20,37 @@ const mocks = http.createServer(async (req, res) => {
   if (req.url === '/__cache-requests') {
     res.setHeader('Cache-Control', 'no-store')
     res.end(JSON.stringify(cacheRequests))
+    return
+  }
+  if (req.url === '/__event-requests') {
+    res.setHeader('Cache-Control', 'no-store')
+    res.end(JSON.stringify(eventRequests))
+    return
+  }
+  if (req.url.startsWith('/events/')) {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    const record = {
+      id: eventRequests.length + 1, url: req.url, method: req.method,
+      authorization: req.headers.authorization, accept: req.headers.accept, headers: req.headers,
+      body: Buffer.concat(chunks).toString(), closed: false,
+    }
+    eventRequests.push(record)
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' })
+    res.flushHeaders()
+    res.write(`: connected\n\nid: ${record.id}\nevent: message\ndata: 你好 🌍\n\n`)
+    if (req.url === '/events/burst') {
+      res.end(Array.from({ length: 2000 }, (_, id) => `id: ${id}\ndata: ${'stream '.repeat(12)}${id}\n\n`).join('') + 'data: [DONE]\n\n')
+    } else {
+      let count = 0
+      const timer = setInterval(() => {
+        res.write(`data: chunk ${++count}\n\n`)
+        if (req.url === '/events/fail' && count === 3) res.destroy()
+        else if (req.url === '/events/finite' && count === 8) res.end('data: [DONE]\n\n')
+      }, 150)
+      res.once('close', () => clearInterval(timer))
+    }
+    res.once('close', () => { record.closed = true })
     return
   }
   if (new URL(req.url, origin).pathname === '/items/cached-etag') {
@@ -79,7 +111,7 @@ const mocks = http.createServer(async (req, res) => {
   }
   const chunks = []
   for await (const chunk of req) chunks.push(chunk)
-  res.end(JSON.stringify({ url: req.url, authorization: req.headers.authorization || '', tenant: req.headers['x-tenant'] || '', body: Buffer.concat(chunks).toString() }))
+  res.end(JSON.stringify({ url: req.url, authorization: req.headers.authorization || '', tenant: req.headers['x-tenant'] || '', headers: req.headers, body: Buffer.concat(chunks).toString() }))
 })
 await new Promise(resolve => mocks.listen(0, '127.0.0.1', resolve))
 const origin = `http://127.0.0.1:${mocks.address().port}`

@@ -47,6 +47,98 @@ test('sidebar and endpoint method badges share theme-aware colors and shape', as
   expect(backgrounds[0]).not.toBe(backgrounds[1])
 })
 
+test('request and response fields visibly distinguish nullable from optional and required', async ({ page }, testInfo) => {
+  await page.route(/\/document\?/, async route => {
+    const response = await route.fetch()
+    const document = await response.json()
+    const schema = {
+      type: 'object',
+      nullable: true,
+      required: ['requiredNull'],
+      properties: {
+        requiredNull: { type: 'string', nullable: true, description: 'Required but accepts null' },
+        optionalNull: { type: 'integer', nullable: true },
+        notNull: { type: 'string', nullable: false },
+        optional: { type: 'string' },
+        metadata: { type: 'object', nullable: true, properties: { region: { type: 'string', nullable: true } } },
+        tags: { type: 'array', nullable: true, items: { type: 'string' } },
+        records: { type: 'array', nullable: true, items: { type: 'object', properties: { active: { type: 'boolean', nullable: true } } } },
+        reference: { $ref: '#/components/schemas/NullableRecord', nullable: true },
+        inherited: { $ref: '#/components/schemas/NullableValue' },
+      },
+    }
+    document.components.schemas.NullableRecord = { type: 'object', properties: { value: { type: 'string' } } }
+    document.components.schemas.NullableValue = { type: 'string', nullable: true }
+    document.paths = {
+      '/nullable': { post: {
+        tags: ['Nullable'], summary: 'Nullable fields',
+        requestBody: { content: { 'application/json': { schema } } },
+        responses: { 200: { description: 'OK', content: { 'application/json': { schema } } } },
+      } },
+      '/nullable-form': { post: {
+        tags: ['Nullable'],
+        requestBody: { content: { 'multipart/form-data': { schema: {
+          type: 'object', properties: {
+            note: { type: 'string', nullable: true },
+            file: { type: 'string', format: 'binary', nullable: false },
+          },
+        } } } },
+        responses: { 204: { description: 'No content' } },
+      } },
+    }
+    await route.fulfill({ response, json: document })
+  })
+  await page.goto('/?service=visa-api&endpoint=POST+%2Fnullable')
+  const sections = page.locator('.doc-panel .params-section')
+  await expect(sections).toHaveCount(2)
+  const rowFor = (section, name) => section.locator('.param-row').filter({
+    has: page.locator('.param-name').filter({ hasText: new RegExp(`^${name}\\??\\*?$`) }),
+  }).first()
+  const colors = []
+  for (const theme of ['light', 'dark']) {
+    if (theme === 'dark') await page.getByRole('button', { name: '切换主题', exact: true }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+    for (const section of await sections.all()) {
+      await expect(section.locator('.params-header .param-nullable')).toHaveCount(0)
+      await expect(section.locator('.param-type .param-nullable')).toHaveCount(0)
+      for (const name of ['requiredNull', 'optionalNull', 'metadata', 'region', 'tags', 'records', 'active', 'reference', 'inherited']) {
+        const badge = rowFor(section, name).locator('.param-name > .param-nullable')
+        await expect(badge).toBeVisible()
+        await expect(badge).toHaveText('?')
+        await expect(badge).toHaveAttribute('title', '可空')
+        await expect(badge).toHaveCSS('white-space', 'nowrap')
+      }
+      for (const name of ['notNull', 'optional', 'value']) {
+        await expect(rowFor(section, name).locator('.param-nullable')).toHaveCount(0)
+      }
+      await expect(rowFor(section, 'requiredNull').locator('.required')).toHaveText('*')
+      await expect(rowFor(section, 'requiredNull').locator('.param-name')).toHaveText('requiredNull?*')
+      await expect(rowFor(section, 'optionalNull').locator('.param-name')).toHaveText('optionalNull?')
+      await expect(rowFor(section, 'optionalNull').locator('.required')).toHaveCount(0)
+      const nameBox = await rowFor(section, 'requiredNull').locator('.param-name').boundingBox()
+      const badgeBox = await rowFor(section, 'requiredNull').locator('.param-nullable').boundingBox()
+      expect(Math.abs(nameBox.y + nameBox.height / 2 - badgeBox.y - badgeBox.height / 2)).toBeLessThan(3)
+    }
+    const badge = rowFor(sections.first(), 'requiredNull').locator('.param-nullable')
+    colors.push(await badge.evaluate(element => getComputedStyle(element).color))
+    await page.screenshot({ path: testInfo.outputPath(`nullable-${theme}.png`) })
+  }
+  expect(colors[0]).not.toBe(colors[1])
+  await sections.first().getByRole('button', { name: '折叠字段 metadata', exact: true }).click()
+  await expect(rowFor(sections.first(), 'metadata').locator('.param-nullable')).toBeVisible()
+  await expect(rowFor(sections.first(), 'region')).toHaveCount(0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: '收起测试面板', exact: true }).click()
+  await expect(rowFor(sections.first(), 'requiredNull').locator('.param-nullable')).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('nullable-mobile.png'), fullPage: true })
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await page.getByRole('button', { name: /POST.*\/nullable-form/ }).click()
+  const formSection = page.locator('.doc-panel .params-section').first()
+  await expect(rowFor(formSection, 'note').locator('.param-name')).toHaveText('note?')
+  await expect(rowFor(formSection, 'note').locator('.param-nullable')).toHaveAttribute('title', '可空')
+  await expect(rowFor(formSection, 'file').locator('.param-nullable')).toHaveCount(0)
+})
+
 test('service settings clear application caches across services and reload defaults', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '/items/{id}' })).toBeVisible()
@@ -54,6 +146,7 @@ test('service settings clear application caches across services and reload defau
   const productScope = `${baseline.spes[1].id}:${baseline.spes[1].swaggerJsonUrl}`
   await page.evaluate(({ visaScope, productScope }) => {
     localStorage.setItem('aggregator.tokens', JSON.stringify({ [visaScope]: 'visa-token', [productScope]: 'product-token' }))
+    localStorage.setItem('aggregator.headers', JSON.stringify({ [visaScope]: [{ key: 'X-Tenant', value: 'cached-tenant' }] }))
     localStorage.setItem(`aggregator.params:${visaScope}:GET:/items/{id}`, JSON.stringify({ paramValues: { path_id: 'cached-id' } }))
     localStorage.setItem(`aggregator.params:${productScope}:GET:/old-path`, JSON.stringify({ paramValues: { path_id: 'old-id' } }))
     localStorage.setItem('aggregator.theme', JSON.stringify('dark'))
@@ -81,14 +174,171 @@ test('service settings clear application caches across services and reload defau
   expect(new URL(page.url()).hash).toBe('')
   expect(await page.evaluate(({ productScope }) => ({
     tokens: JSON.parse(localStorage.getItem('aggregator.tokens')),
+    headers: JSON.parse(localStorage.getItem('aggregator.headers')),
     oldParams: localStorage.getItem(`aggregator.params:${productScope}:GET:/old-path`),
     appSession: sessionStorage.getItem('aggregator.session'),
     unrelated: localStorage.getItem('unrelated-setting'),
     unrelatedSession: sessionStorage.getItem('unrelated-session'),
-  }), { productScope })).toEqual({ tokens: {}, oldParams: null, appSession: null, unrelated: 'keep', unrelatedSession: 'keep' })
+  }), { productScope })).toEqual({ tokens: {}, headers: {}, oldParams: null, appSession: null, unrelated: 'keep', unrelatedSession: 'keep' })
   expect(configRequests).toEqual([])
   await page.getByRole('button', { name: '服务设置', exact: true }).click()
   await expect(page.getByLabel('Bearer Token', { exact: true })).toHaveValue('')
+})
+
+for (const mode of ['proxy', 'direct']) {
+  test(`service custom headers persist, stay isolated and apply to requests and examples (${mode})`, async ({ page, request }) => {
+    const saved = await request.put('/api/aggregator/config', { data: {
+      ...baseline, spes: baseline.spes.map(service => ({ ...service, mode })),
+    } })
+    expect(saved.ok()).toBeTruthy()
+    const errors = []
+    const documentHeaders = []
+    page.on('pageerror', error => errors.push(error.message))
+    page.on('request', req => {
+      if (new URL(req.url()).pathname.endsWith('/document') || req.url().includes('/visa/swagger.json')) {
+        documentHeaders.push(req.headers())
+      }
+    })
+    await page.goto('/')
+    await page.getByLabel('path id', { exact: true }).fill('custom-headers')
+    await page.getByLabel('header X-Tenant', { exact: true }).fill('endpoint-tenant')
+    await page.getByRole('button', { name: '服务设置', exact: true }).click()
+    await page.getByLabel('Bearer Token', { exact: true }).fill('base-token')
+    const tenant = 'tenant "alpha"\\beta\'s'
+    const headers = [
+      ['X-Tenant', tenant], ['X-Trace-Id', 'trace-123'], ['Authorization', 'ApiKey custom'], ['X-Empty', ''],
+    ]
+    for (const [index, [key, value]] of headers.entries()) {
+      if (index) await page.getByRole('button', { name: '添加 Header', exact: true }).click()
+      await page.getByLabel(`Header key ${index + 1}`, { exact: true }).fill(key)
+      await page.getByLabel(`Header value ${index + 1}`, { exact: true }).fill(value)
+    }
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.locator('.code-box')).toContainText('x-trace-id: trace-123')
+    for (const language of ['java', 'go', 'python', 'nodejs']) {
+      await page.getByRole('button', { name: language, exact: true }).click()
+      await expect(page.locator('.code-box')).toContainText(JSON.stringify(tenant))
+      await expect(page.locator('.code-box')).toContainText('ApiKey custom')
+      await expect(page.locator('.code-box')).toContainText('x-trace-id')
+    }
+    await page.getByRole('button', { name: 'send request', exact: true }).click()
+    const response = page.locator('.response-display code')
+    await expect(response).toContainText('"authorization": "ApiKey custom"')
+    expect(JSON.parse(await response.textContent())).toMatchObject({
+      tenant, headers: { 'x-trace-id': 'trace-123', 'x-empty': '' },
+    })
+    await page.reload()
+    await page.getByRole('button', { name: '服务设置', exact: true }).click()
+    await expect(page.getByLabel('Header value 1', { exact: true })).toHaveValue(tenant)
+    await page.getByLabel('Header value 1', { exact: true }).fill('unsaved')
+    await page.getByRole('button', { name: '关闭设置', exact: true }).click()
+    await page.getByRole('button', { name: '服务设置', exact: true }).click()
+    await expect(page.getByLabel('Header value 1', { exact: true })).toHaveValue(tenant)
+    await page.getByRole('button', { name: '删除 Header 2', exact: true }).click()
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('.code-box')).not.toContainText('trace-123')
+    await page.getByRole('button', { name: 'send request', exact: true }).click()
+    await expect(response).not.toContainText('trace-123')
+    await selectService(page, 'product-api')
+    await page.getByLabel('path id', { exact: true }).fill('other-service')
+    await page.getByRole('button', { name: 'send request', exact: true }).click()
+    await expect(response).toContainText('other-service')
+    expect(JSON.parse(await response.textContent()).tenant).toBe('')
+    await page.getByRole('button', { name: '服务设置', exact: true }).click()
+    await expect(page.getByLabel('Header key 1', { exact: true })).toHaveValue('')
+    await page.getByRole('button', { name: '关闭设置', exact: true }).click()
+    await selectService(page, 'visa-api')
+    await expect(page.locator('.code-box')).toContainText('ApiKey custom')
+    expect(documentHeaders.length).toBeGreaterThan(0)
+    for (const header of documentHeaders) {
+      expect(header['x-tenant']).toBeUndefined()
+      expect(header['x-trace-id']).toBeUndefined()
+      expect(header.authorization).not.toBe('ApiKey custom')
+    }
+    expect(errors).toEqual([])
+  })
+}
+
+test('custom header editor validates drafts and stays aligned in both themes and small screens', async ({ page }, testInfo) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: '服务设置', exact: true }).click()
+  await page.getByLabel('Header value 1', { exact: true }).fill('value')
+  const save = page.getByRole('button', { name: '保存', exact: true })
+  await save.click()
+  await expect(page.getByRole('alert')).toContainText('名称无效')
+  await page.getByLabel('Header key 1', { exact: true }).fill('Host')
+  await save.click()
+  await expect(page.getByRole('alert')).toContainText('浏览器控制')
+  await page.getByLabel('Header key 1', { exact: true }).fill('X-Tenant')
+  await page.getByRole('button', { name: '添加 Header', exact: true }).click()
+  await page.getByLabel('Header key 2', { exact: true }).fill('x-tenant')
+  await save.click()
+  await expect(page.getByRole('alert')).toContainText('名称重复')
+  await page.getByRole('button', { name: '删除 Header 2', exact: true }).click()
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(theme => document.documentElement.setAttribute('data-theme', theme), theme)
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 })
+      const dialog = page.getByRole('dialog')
+      expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBeTruthy()
+      const boxes = await page.locator('.settings-header-row').first().locator('input,button')
+        .evaluateAll(elements => elements.map(element => {
+          const box = element.getBoundingClientRect()
+          return { x: box.x, right: box.right, center: box.y + box.height / 2 }
+        }))
+      expect(Math.max(...boxes.map(box => box.center)) - Math.min(...boxes.map(box => box.center))).toBeLessThan(1)
+      expect(boxes[0].right).toBeLessThan(boxes[1].x)
+      expect(boxes[1].right).toBeLessThan(boxes[2].x)
+      await expect(save).toBeInViewport()
+      await page.screenshot({ path: testInfo.outputPath(`custom-headers-${theme}-${width}.png`) })
+    }
+  }
+  await save.click()
+  await page.reload()
+  await page.getByRole('button', { name: '服务设置', exact: true }).click()
+  await expect(page.getByLabel('Header key 1', { exact: true })).toHaveValue('X-Tenant')
+  await page.getByRole('button', { name: '删除 Header 1', exact: true }).click()
+  await save.click()
+  await page.getByRole('button', { name: '服务设置', exact: true }).click()
+  await expect(page.getByLabel('Header key 1', { exact: true })).toHaveValue('')
+})
+
+test('custom headers preserve multipart boundaries and explicit SSE Accept headers', async ({ page, request }) => {
+  await page.route(/\/document\?/, async route => {
+    const response = await route.fetch()
+    const document = await response.json()
+    document.paths['/events/finite'] = { post: {
+      tags: ['Streams'], responses: { 200: { description: 'Events', content: { 'text/event-stream': { schema: { type: 'string' } } } } },
+    } }
+    await route.fulfill({ response, json: document })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: '服务设置', exact: true }).click()
+  for (const [index, [key, value]] of [
+    ['Content-Type', 'application/json'], ['Accept', 'text/event-stream; custom=1'], ['X-Trace-Id', 'stream-trace'],
+  ].entries()) {
+    if (index) await page.getByRole('button', { name: '添加 Header', exact: true }).click()
+    await page.getByLabel(`Header key ${index + 1}`, { exact: true }).fill(key)
+    await page.getByLabel(`Header value ${index + 1}`, { exact: true }).fill(value)
+  }
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await page.getByRole('button', { name: /POST.*\/upload/ }).click()
+  await page.locator('input[type="file"]').setInputFiles({ name: 'test.txt', mimeType: 'text/plain', buffer: Buffer.from('file contents') })
+  await expect(page.locator('.code-box')).not.toContainText('content-type: application/json')
+  await page.getByRole('button', { name: 'send request', exact: true }).click()
+  const response = page.locator('.response-display code')
+  await expect(response).toContainText('file contents')
+  const uploaded = JSON.parse(await response.textContent())
+  expect(uploaded.headers['content-type']).toMatch(/^multipart\/form-data; boundary=/)
+  expect(uploaded.headers['x-trace-id']).toBe('stream-trace')
+  await page.getByRole('button', { name: /POST.*\/events\/finite/ }).click()
+  await page.getByRole('button', { name: 'send request', exact: true }).click()
+  await expect(response).toContainText('data: [DONE]')
+  const records = await (await request.get(`${baseline.spes[0].apiBaseUrls.dev}/__event-requests`)).json()
+  expect(records.at(-1)).toMatchObject({
+    accept: 'text/event-stream; custom=1', headers: { 'x-trace-id': 'stream-trace' },
+  })
 })
 
 test('remembers code collapse across languages, endpoints, services and page reloads', async ({ page }) => {
@@ -539,6 +789,7 @@ test('admin protects unconfirmed drawer edits and pending environment names whil
   expect(dialog.type()).toBe('beforeunload')
   await dialog.dismiss()
   await expect(page.getByLabel('显示名称 1', { exact: true })).toHaveValue('Unconfirmed drawer draft')
+  page.once('dialog', dialog => dialog.accept())
   await page.getByRole('button', { name: '取消', exact: true }).click()
   await page.getByLabel('新 API 环境名称', { exact: true }).fill('pending-env')
   prompt = page.waitForEvent('dialog')
@@ -557,6 +808,50 @@ test('admin protects unconfirmed drawer edits and pending environment names whil
   expect(prompts).toEqual([])
 })
 
+test('service drawer ignores backdrop clicks and protects drafts on every explicit close action', async ({ page }) => {
+  await page.goto('/admin')
+  await openServiceEditor(page)
+  const drawer = page.getByRole('dialog', { name: '编辑服务', exact: true })
+  const prompts = []
+  const cancelClose = async dialog => {
+    prompts.push(dialog.message())
+    expect(dialog.type()).toBe('confirm')
+    expect(dialog.message()).toContain('未确认的修改')
+    await dialog.dismiss()
+  }
+  page.on('dialog', cancelClose)
+  await page.mouse.click(40, 300)
+  await expect(drawer).toBeVisible()
+  expect(prompts).toHaveLength(0)
+  await page.getByLabel('显示名称 1', { exact: true }).fill('Keep this draft')
+  await page.mouse.click(40, 300)
+  await expect(drawer).toBeVisible()
+  expect(prompts).toHaveLength(0)
+  for (const close of [
+    () => page.getByRole('button', { name: '关闭服务抽屉', exact: true }).click(),
+    () => page.getByRole('button', { name: '取消', exact: true }).click(),
+    () => page.keyboard.press('Escape'),
+  ]) {
+    await close()
+    await expect(drawer).toBeVisible()
+    await expect(page.getByLabel('显示名称 1', { exact: true })).toHaveValue('Keep this draft')
+    await expect(page.locator('body')).toHaveCSS('overflow', 'hidden')
+  }
+  expect(prompts).toHaveLength(3)
+  page.off('dialog', cancelClose)
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByRole('button', { name: '关闭服务抽屉', exact: true }).click()
+  await expect(drawer).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '编辑服务 1', exact: true })).toBeFocused()
+  await expect(page.locator('body')).not.toHaveCSS('overflow', 'hidden')
+  await openServiceEditor(page)
+  await expect(page.getByLabel('显示名称 1', { exact: true })).toHaveValue(baseline.spes[0].name)
+  await page.getByLabel('显示名称 1', { exact: true }).fill('Confirm this draft')
+  await confirmServiceEditor(page)
+  await expect(page.locator('.admin-service-row').first().locator('strong')).toHaveText('Confirm this draft')
+  expect(prompts).toHaveLength(3)
+})
+
 test('service drawer isolates drafts, cancels new services and validates IDs before confirmation', async ({ page, request }) => {
   await page.goto('/admin')
   const cards = page.locator('.admin-service-row')
@@ -564,6 +859,7 @@ test('service drawer isolates drafts, cancels new services and validates IDs bef
   await expect(page.getByLabel('显示名称 1', { exact: true })).toHaveCount(0)
   await openServiceEditor(page)
   await page.getByLabel('显示名称 1', { exact: true }).fill('Discard this draft')
+  page.once('dialog', dialog => dialog.accept())
   await page.getByRole('button', { name: '取消', exact: true }).click()
   await expect(cards.first().locator('strong')).toHaveText(baseline.spes[0].name)
   await expect(page.getByRole('button', { name: '编辑服务 1', exact: true })).toBeFocused()
@@ -614,6 +910,7 @@ test('service drawer keeps controls accessible and address rows aligned across t
       expect(Math.max(...controls) - Math.min(...controls)).toBeLessThan(2)
       await page.screenshot({ path: `test-results/admin-service-drawer-${theme}-${width}.png` })
       await expect(dialog.getByRole('button', { name: '确认服务', exact: true })).toBeInViewport()
+      page.once('dialog', dialog => dialog.accept())
       await page.keyboard.press('Escape')
       await expect(page.getByRole('dialog')).toHaveCount(0)
     }
@@ -634,6 +931,14 @@ test('closing the service drawer during an upload cannot overwrite the next serv
   await page.getByLabel('上传 Swagger JSON 1', { exact: true }).setInputFiles({ name: 'old.json', mimeType: 'application/json', buffer: Buffer.from('{"openapi":"3.0.3"}') })
   await uploaded
   await expect(page.getByRole('button', { name: '上传中…', exact: true })).toBeDisabled()
+  page.once('dialog', async dialog => {
+    expect(dialog.message()).toContain('中断上传')
+    await dialog.dismiss()
+  })
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page.getByRole('button', { name: '上传中…', exact: true })).toBeDisabled()
+  page.once('dialog', dialog => dialog.accept())
   await page.keyboard.press('Escape')
   await openServiceEditor(page, 2)
   releaseUpload()
@@ -1486,7 +1791,153 @@ test('schema copy reports failure and restores focus when both clipboard methods
   await expect(page.locator('textarea')).toHaveCount(textareaCount)
 })
 
+test('SSE inactivity timeout resets on heartbeats and preserves partial text on timeout', async ({ page }) => {
+  await page.clock.install()
+  await page.addInitScript(() => {
+    const originalFetch = window.fetch
+    window.fetch = (input, options) => {
+      if (String(input).includes('/request?') && decodeURIComponent(String(input)).includes('/items/stream-idle')) {
+        const body = new ReadableStream({
+          start(controller) {
+            window.pushTestHeartbeat = () => controller.enqueue(new TextEncoder().encode(': heartbeat\n\n'))
+            controller.enqueue(new TextEncoder().encode('data: first\n\n'))
+          },
+          cancel() { window.testStreamCancelled = true },
+        })
+        return Promise.resolve(new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }))
+      }
+      return originalFetch(input, options)
+    }
+  })
+  await page.goto('/')
+  await page.getByLabel('path id', { exact: true }).fill('stream-idle')
+  await page.getByRole('button', { name: 'send request', exact: true }).click()
+  const response = page.locator('.response-display')
+  await expect(response.locator('.stream-status')).toHaveText('SSE · 接收中')
+  await page.clock.fastForward(100)
+  await expect(response.locator('code')).toContainText('data: first')
+  await page.clock.fastForward(29000)
+  await page.evaluate(() => window.pushTestHeartbeat())
+  await page.clock.fastForward(100)
+  await expect(response.locator('code')).toContainText(': heartbeat')
+  await page.clock.fastForward(29000)
+  await expect(response.locator('.stream-status')).toHaveText('SSE · 接收中')
+  await page.clock.fastForward(1100)
+  await expect(response.locator('.stream-status')).toHaveText('SSE · 接收失败')
+  await expect(response.getByRole('alert')).toHaveText('请求超时')
+  await expect(response.locator('code')).toContainText('data: first')
+  await expect(response.locator('code')).toContainText(': heartbeat')
+  await expect(page.getByRole('button', { name: 'send request', exact: true })).toBeEnabled()
+  expect(await page.evaluate(() => window.testStreamCancelled)).toBe(true)
+})
+
 for (const mode of ['proxy', 'direct']) {
+  test(`POST SSE streams update live, preserve partial responses and stop cleanly (${mode})`, async ({ page, context, request }, testInfo) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    const saved = await request.put('/api/aggregator/config', { data: {
+      ...baseline, spes: baseline.spes.map(service => ({ ...service, mode })),
+    } })
+    expect(saved.ok()).toBeTruthy()
+    await page.route(url => url.pathname.endsWith('/specs/visa-api/document') || url.pathname === '/visa/swagger.json', async route => {
+      const response = await route.fetch()
+      const document = await response.json()
+      for (const name of ['finite', 'live', 'fail', 'burst']) {
+        document.paths[`/events/${name}`] = { post: {
+          tags: ['Streams'], summary: `SSE ${name}`,
+          requestBody: { required: true, content: { 'application/json': { schema: {
+            type: 'object', properties: { prompt: { type: 'string', example: '识别行程' } },
+          } } } },
+          responses: { 200: { description: 'Event stream', content: { 'text/event-stream': { schema: { type: 'string' } } } } },
+        } }
+      }
+      await route.fulfill({ response, json: document })
+    })
+    const errors = []
+    page.on('pageerror', error => errors.push(error.message))
+    await page.goto('/?service=visa-api&endpoint=POST+%2Fevents%2Ffinite')
+    await page.getByRole('button', { name: '服务设置', exact: true }).click()
+    await page.getByLabel('Bearer Token', { exact: true }).fill('stream-token')
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    const response = page.locator('.response-display')
+    const code = response.locator('code')
+    const send = page.getByRole('button', { name: 'send request', exact: true })
+    const stop = page.getByRole('button', { name: '停止请求', exact: true })
+    const records = async () => (await request.get(`${baseline.spes[0].apiBaseUrls.dev}/__event-requests`)).json()
+    await send.click()
+    await expect(response.getByRole('status')).toHaveText('SSE · 接收中')
+    await expect(code).toContainText('data: 你好 🌍')
+    await expect(stop).toBeVisible()
+    await expect(page.getByRole('button', { name: 'sending...', exact: true })).toBeDisabled()
+    await response.getByRole('button', { name: '展开完整响应', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: '完整响应内容', exact: true }).locator('code')).toContainText('data: 你好 🌍')
+    await page.keyboard.press('Escape')
+    await expect(response.getByRole('status')).toHaveText('SSE · 已结束')
+    await expect(code).toContainText('data: [DONE]')
+    await expect(send).toBeEnabled()
+    await expect(stop).toHaveCount(0)
+    expect((await records()).at(-1)).toMatchObject({
+      method: 'POST', authorization: 'Bearer stream-token', accept: 'text/event-stream',
+    })
+    expect(JSON.parse((await records()).at(-1).body)).toEqual({ prompt: '识别行程' })
+    const text = await code.textContent()
+    await response.getByRole('button', { name: '复制响应', exact: true }).click()
+    await expect.poll(() => page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, '\n'))).toBe(text)
+    const downloadEvent = page.waitForEvent('download')
+    await response.getByRole('button', { name: '下载完整响应', exact: true }).click()
+    const download = await downloadEvent
+    expect(download.suggestedFilename()).toBe('response.txt')
+    const downloaded = []
+    for await (const chunk of await download.createReadStream()) downloaded.push(chunk)
+    expect(Buffer.concat(downloaded).toString()).toBe(text)
+    await page.getByRole('button', { name: /POST.*\/events\/live/ }).click()
+    await send.click()
+    await expect(code).toContainText('data: chunk 1')
+    const firstId = (await records()).at(-1).id
+    await page.getByRole('button', { name: '切换主题', exact: true }).click()
+    await response.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: testInfo.outputPath(`sse-${mode}.png`), fullPage: true })
+    if (mode === 'direct') {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await response.scrollIntoViewIfNeeded()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+      await expect(stop).toBeVisible()
+      await page.screenshot({ path: testInfo.outputPath('sse-mobile.png'), fullPage: true })
+      await page.setViewportSize({ width: 1440, height: 960 })
+    }
+    await stop.click()
+    await expect(response.getByRole('status')).toHaveText('SSE · 已停止')
+    await expect(code).toContainText('data: 你好 🌍')
+    await expect(code).toContainText('data: chunk 1')
+    await expect.poll(async () => (await records()).find(record => record.id === firstId).closed).toBe(true)
+    await send.click()
+    await expect(response.getByRole('status')).toHaveText('SSE · 接收中')
+    await expect(code).toContainText('data: 你好 🌍')
+    await page.getByRole('button', { name: /GET.*\/items\/\{id\}/ }).click()
+    await page.getByLabel('path id', { exact: true }).fill('normal')
+    await send.click()
+    await expect(code).toContainText('"url": "/items/normal"')
+    await expect(response.locator('.stream-status')).toHaveCount(0)
+    await expect.poll(async () => (await records()).filter(record => record.url === '/events/live').every(record => record.closed)).toBe(true)
+    await page.getByRole('button', { name: /POST.*\/events\/fail/ }).click()
+    await send.click()
+    await expect(response.getByRole('status')).toHaveText('SSE · 接收失败')
+    await expect(response.getByRole('alert')).toBeVisible()
+    await expect(code).toContainText('data: 你好 🌍')
+    await expect(send).toBeEnabled()
+    await page.getByRole('button', { name: /POST.*\/events\/burst/ }).click()
+    await send.click()
+    await expect(response.locator('.stream-status')).toHaveText('SSE · 已结束')
+    await expect(code).toContainText('data: [DONE]')
+    expect((await code.textContent()).length).toBeLessThanOrEqual(32 * 1024)
+    await expect(response.locator('.response-preview-notice')).toContainText('仅预览最新响应')
+    await response.getByRole('button', { name: '展开完整响应', exact: true }).click()
+    const full = page.getByRole('dialog', { name: '完整响应内容', exact: true }).locator('code')
+    await expect(full).toContainText('data: 你好 🌍')
+    await expect(full).toContainText('id: 1999')
+    expect((await full.textContent()).length).toBeGreaterThan(100000)
+    expect(errors).toEqual([])
+  })
+
   test(`large JSON responses keep the workspace interactive and preserve full copy and download (${mode})`, async ({ page, context, request }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     const saved = await request.put('/api/aggregator/config', { data: { ...baseline, mode } })
